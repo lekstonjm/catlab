@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1d1530" />
+  <meta name="description" content="Croisez des chats, révélez leurs gènes et créez de nouvelles robes." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <title>CatLab</title>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">🐾</span>
+      <div>
+        <h1>CatLab</h1>
+        <small>Génération <b id="gen">0</b></small>
+      </div>
+    </div>
+    <button id="btn-goal" class="goal" aria-label="Voir le chat cible">
+      <div id="goal-view" class="goal-view"></div>
+      <div class="goal-txt">
+        <small>Défi 🎯 <span id="goals-done">0</span>✓</small>
+        <b id="goal-score">0%</b>
+      </div>
+    </button>
+    <button id="btn-menu" class="icon-btn" aria-label="Réglages">⚙</button>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="litter" class="active">Portée</button>
+    <button data-tab="cattery">Chatterie <span id="fav-count" class="pill"></span></button>
+    <button data-tab="discover">Découvertes <span id="disc-count" class="pill"></span></button>
+  </nav>
+
+  <main id="main">
+    <div id="litter-tools" class="tools">
+      <span>Touchez 2 chats (ou œufs) à croiser · glissez pour tourner</span>
+      <button id="btn-hatch-all">Tout faire éclore</button>
+    </div>
+    <div id="grid" class="grid"></div>
+  </main>
+
+  <footer class="breed-bar">
+    <div id="slot-a" class="slot"><small>Parent A</small></div>
+    <span class="x">×</span>
+    <div id="slot-b" class="slot"><small>Parent B</small></div>
+    <button id="btn-breed" class="primary" disabled>Croiser</button>
+  </footer>
+
+  <canvas id="gl"></canvas>
+
+  <div id="modal" class="overlay hidden">
+    <div class="sheet">
+      <button class="close" aria-label="Fermer">✕</button>
+      <div id="modal-body" class="detail"></div>
+    </div>
+  </div>
+
+  <div id="menu" class="overlay hidden">
+    <div class="sheet small">
+      <button class="close" aria-label="Fermer">✕</button>
+      <h2>Réglages du labo</h2>
+      <label class="field">
+        <span>Taux de mutation <b id="mut-label">6%</b></span>
+        <input id="mut-rate" type="range" min="0" max="0.3" step="0.01" />
+        <small>Plus il est élevé, plus les portées sont surprenantes (et instables).</small>
+      </label>
+      <label class="field">
+        <span>Qualité de la fourrure</span>
+        <select id="quality">
+          <option value="low">Légère (mobile)</option>
+          <option value="high">Haute</option>
+        </select>
+      </label>
+      <div class="help">
+        <h3>Comment ça marche ?</h3>
+        <p>Chaque chat porte <b>deux allèles</b> par gène, un de chaque parent. Les allèles dominants masquent les
+          récessifs : deux chats tigrés peuvent donner un chaton uni ! Les gènes continus (teinte, taille, oreilles…)
+          se mélangent. À chaque croisement, des <b>mutations</b> peuvent apparaître et faire émerger des traits inédits.</p>
+        <p>Choisissez les 2 chats que vous préférez, croisez-les, et sélectionnez génération après génération pour
+          vous rapprocher du <b>chat cible</b>. Gardez vos favoris dans la <b>chatterie</b> pour les réutiliser.</p>
+      </div>
+      <button id="btn-new" class="danger">Nouvelle lignée</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
