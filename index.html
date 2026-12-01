@@ -106,6 +106,19 @@
     </div>
   </div>
 
+  <div id="stage" class="stage hidden" role="dialog" aria-label="Vue seule du chat">
+    <div class="stage-top">
+      <div class="stage-title"><b id="stage-name"></b><small id="stage-desc"></small></div>
+      <button id="stage-fs" class="icon-btn" aria-label="Plein écran">⤢</button>
+      <button id="stage-close" class="icon-btn" aria-label="Fermer">✕</button>
+    </div>
+    <div class="stage-view"></div>
+    <div class="stage-bottom">
+      <div id="stage-zoom" class="zoom-bar" role="toolbar" aria-label="Zoom"></div>
+      <p class="hint">Glisser pour tourner · pincer ou molette pour zoomer</p>
+    </div>
+  </div>
+
   <div id="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="/src/main.js"></script>

@@ -158,6 +158,7 @@ function renderGrid() {
       </div>
       <div class="actions">
         ${ind.hatched ? `<button class="fav ${isFav ? 'on' : ''}" aria-label="Garder dans la chatterie">${isFav ? '♥' : '♡'}</button>` : '<button class="hatch">Éclore</button>'}
+        <button class="solo" aria-label="Vue seule">⛶</button>
         <button class="info" aria-label="Détails">i</button>
       </div>`;
     grid.appendChild(card);
@@ -167,6 +168,7 @@ function renderGrid() {
     card.querySelector('.view').addEventListener('click', () => { if (!view.moved) toggleSelect(ind.id); });
     card.querySelector('.meta').addEventListener('click', () => toggleSelect(ind.id));
     card.querySelector('.info').addEventListener('click', () => openDetail(ind.id));
+    card.querySelector('.solo').addEventListener('click', () => openStage(ind.id));
     card.querySelector('.fav')?.addEventListener('click', () => toggleFav(ind.id));
     card.querySelector('.hatch')?.addEventListener('click', () => hatch(ind.id));
   }
@@ -344,12 +346,7 @@ function openDetail(id, isGoal = false) {
   $('#modal-body').innerHTML = `
     <div class="detail-stage">
       <div class="detail-view"></div>
-      <div class="zoom-bar" role="toolbar" aria-label="Zoom">
-        <button data-z="out" aria-label="Dézoomer">−</button>
-        <button data-z="in" aria-label="Zoomer">+</button>
-        ${hatched ? '<button data-z="face" aria-pressed="false">👁 Visage</button>' : ''}
-        <button data-z="reset" aria-label="Recentrer">⟲</button>
-      </div>
+      <div class="zoom-bar" role="toolbar" aria-label="Zoom">${zoomButtons(hatched, true)}</div>
       <p class="hint">Glisser pour tourner · pincer ou molette pour zoomer</p>
     </div>
     <div class="detail-info">
@@ -379,19 +376,7 @@ function openDetail(id, isGoal = false) {
   vm.modalMode = true;
   modalView = vm.add($('.detail-view'), { phenotype: p, seed: ind.id, egg: !hatched, modal: true, zoom: 1 });
 
-  document.querySelectorAll('.zoom-bar button').forEach((b) => b.addEventListener('click', () => {
-    const v = modalView;
-    if (!v) return;
-    if (b.dataset.z === 'in') v.zoomBy(1.35);
-    if (b.dataset.z === 'out') v.zoomBy(1 / 1.35);
-    if (b.dataset.z === 'reset') { v.resetView(); document.querySelector('[data-z="face"]')?.setAttribute('aria-pressed', 'false'); }
-    if (b.dataset.z === 'face') {
-      v.focusHead = !v.focusHead;
-      b.setAttribute('aria-pressed', String(v.focusHead));
-      if (v.focusHead && v.targetZoom < 2) v.setZoom(2.2);
-      if (!v.focusHead) v.setZoom(1);
-    }
-  }));
+  bindZoomBar($('#modal .zoom-bar'), () => modalView, () => openStage(ind.id, isGoal, true));
   $('#m-rename')?.addEventListener('click', () => startRename(ind.id));
   $('#m-hatch')?.addEventListener('click', () => { closeModal(); hatch(ind.id); });
   $('#m-fav')?.addEventListener('click', () => { closeModal(); toggleFav(ind.id); });
@@ -436,6 +421,76 @@ function renameCat(id, name) {
   for (const i of [...state.population, ...state.favorites]) if (i.id === id) i.name = name;
   renderAll();
   toast(`Renommé en ${name} ✏️`);
+}
+
+// ---------------------------------------------------------------------------
+// Barre de zoom (fiche et vue seule)
+// ---------------------------------------------------------------------------
+function zoomButtons(hatched, withSolo) {
+  return `
+    <button data-z="out" aria-label="Dézoomer">−</button>
+    <button data-z="in" aria-label="Zoomer">+</button>
+    ${hatched ? '<button data-z="face" aria-pressed="false">👁 Visage</button>' : ''}
+    <button data-z="reset" aria-label="Recentrer">⟲</button>
+    ${withSolo ? '<button data-z="solo" aria-label="Vue seule">⛶</button>' : ''}`;
+}
+
+function bindZoomBar(bar, getView, onSolo) {
+  bar.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    const v = getView();
+    if (!v) return;
+    const z = b.dataset.z;
+    if (z === 'in') v.zoomBy(1.35);
+    if (z === 'out') v.zoomBy(1 / 1.35);
+    if (z === 'reset') { v.resetView(); bar.querySelector('[data-z="face"]')?.setAttribute('aria-pressed', 'false'); }
+    if (z === 'face') {
+      v.focusHead = !v.focusHead;
+      b.setAttribute('aria-pressed', String(v.focusHead));
+      if (v.focusHead && v.targetZoom < 2) v.setZoom(2.2);
+      if (!v.focusHead) v.setZoom(1);
+    }
+    if (z === 'solo') onSolo?.();
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Vue seule : le chat en grand, sur tout l'écran
+// ---------------------------------------------------------------------------
+let stageView = null;
+let stageReturn = null;
+
+function openStage(id, isGoal = false, fromDetail = false) {
+  const ind = isGoal ? state.goal : findInd(id);
+  if (!ind) return;
+  closeModal();
+  const hatched = isGoal || ind.hatched;
+  const p = express(ind.genome);
+  stageReturn = fromDetail ? { id, isGoal } : null;
+  $('#stage-name').textContent = isGoal ? '🎯 Chat cible' : hatched ? ind.name : 'Œuf mystère';
+  $('#stage-desc').textContent = hatched ? describe(p) : `Génération ${ind.gen}`;
+  const bar = $('#stage-zoom');
+  bar.innerHTML = zoomButtons(hatched, false);
+  bindZoomBar(bar, () => stageView);
+  $('#stage-fs').hidden = !document.fullscreenEnabled;
+  $('#stage').classList.remove('hidden');
+  vm.modalMode = true;
+  stageView = vm.add($('.stage-view'), { phenotype: p, seed: ind.id, egg: !hatched, modal: true, zoom: 1 });
+}
+
+function closeStage() {
+  if (!stageView) return;
+  vm.remove(stageView);
+  stageView = null;
+  $('#stage').classList.add('hidden');
+  vm.modalMode = false;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (stageReturn) openDetail(stageReturn.id, stageReturn.isGoal);
+  stageReturn = null;
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else $('#stage').requestFullscreen?.().catch(() => {});
 }
 
 function closeModal() {
@@ -490,7 +545,15 @@ $('#btn-new').addEventListener('click', () => {
   vm.remove(goalView); goalView = null;
   renderAll();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (stageView) closeStage(); else closeModal();
+});
+$('#stage-close').addEventListener('click', closeStage);
+$('#stage-fs').addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', () => {
+  $('#stage-fs').textContent = document.fullscreenElement ? '⤡' : '⤢';
+});
 
 // ---------------------------------------------------------------------------
 // Thème clair / sombre
