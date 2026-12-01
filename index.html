@@ -11,6 +11,15 @@
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>CatLab</title>
+  <script>
+    // Applique le thème avant le premier rendu (évite un flash de couleurs)
+    (function () {
+      var t = 'auto';
+      try { t = localStorage.getItem('catlab-theme') || 'auto'; } catch (e) {}
+      if (t === 'auto') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
 </head>
 <body>
   <header class="top">
@@ -70,6 +79,14 @@
         <input id="mut-rate" type="range" min="0" max="0.3" step="0.01" />
         <small>Plus il est élevé, plus les portées sont surprenantes (et instables).</small>
       </label>
+      <div class="field">
+        <span>Thème</span>
+        <div class="theme-switch" role="group" aria-label="Thème">
+          <button data-theme-choice="auto">Auto</button>
+          <button data-theme-choice="light">☀️ Clair</button>
+          <button data-theme-choice="dark">🌙 Sombre</button>
+        </div>
+      </div>
       <label class="field">
         <span>Qualité de la fourrure</span>
         <select id="quality">

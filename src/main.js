@@ -20,6 +20,8 @@ const ph = (ind) => {
   return phCache.get(ind.id);
 };
 
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
 function uid() { return Math.floor(Math.random() * 1e9); }
 
 function makeIndividual(genome, extra = {}) {
@@ -151,7 +153,7 @@ function renderGrid() {
       ${ind.mutations?.length && ind.hatched ? '<div class="mut" title="Mutation">✨</div>' : ''}
       ${score !== null ? `<div class="match" style="--m:${score}%">${score}%</div>` : ''}
       <div class="meta">
-        <b>${ind.hatched ? ind.name : 'Œuf'}</b>
+        <b>${ind.hatched ? esc(ind.name) : 'Œuf'}</b>
         <small>${ind.hatched ? describe(p) : 'Gén. ' + ind.gen + ' · ' + 'à éclore'}</small>
       </div>
       <div class="actions">
@@ -202,7 +204,7 @@ function updateSelectionMarks() {
 function renderBreedBar() {
   const [a, b] = state.selected.map(findInd);
   const slot = (el, ind, label) => {
-    el.innerHTML = ind ? `<b>${ind.hatched ? ind.name : 'Œuf'}</b><small>${ind.hatched ? ph(ind).patternLabel : 'mystère'}</small>` : `<small>${label}</small>`;
+    el.innerHTML = ind ? `<b>${ind.hatched ? esc(ind.name) : 'Œuf'}</b><small>${ind.hatched ? ph(ind).patternLabel : 'mystère'}</small>` : `<small>${label}</small>`;
     el.classList.toggle('filled', !!ind);
   };
   slot($('#slot-a'), a, 'Parent A');
@@ -247,7 +249,7 @@ function breed() {
   const litter = [];
   for (let k = 0; k < LITTER_SIZE; k++) {
     const { genome, mutations } = cross(a.genome, b.genome, state.mutationRate);
-    litter.push(makeIndividual(genome, { hatched: false, mutations, parents: [a.name || 'Œuf', b.name || 'Œuf'], gen: state.gen }));
+    litter.push(makeIndividual(genome, { hatched: false, mutations, parents: [a.hatched ? a.name : 'Œuf', b.hatched ? b.name : 'Œuf'], gen: state.gen }));
   }
   // Les parents non gardés en chatterie disparaissent avec l'ancienne génération.
   const keep = new Set(state.favorites.map((f) => f.id));
@@ -272,7 +274,7 @@ function hatch(id, quiet = false) {
       // Met à jour la carte sans recréer la vue 3D (l'animation continue)
       card.classList.remove('egg');
       const p = ph(ind);
-      card.querySelector('.meta').innerHTML = `<b>${ind.name}</b><small>${describe(p)}</small>`;
+      card.querySelector('.meta').innerHTML = `<b>${esc(ind.name)}</b><small>${describe(p)}</small>`;
       const score = Math.round(similarity(p, express(state.goal.genome)) * 100);
       card.insertAdjacentHTML('beforeend', `<div class="match" style="--m:${score}%">${score}%</div>`);
       if (ind.mutations?.length) card.insertAdjacentHTML('beforeend', '<div class="mut">✨</div>');
@@ -340,12 +342,24 @@ function openDetail(id, isGoal = false) {
   const isFav = state.favorites.some((f) => f.id === ind.id);
 
   $('#modal-body').innerHTML = `
-    <div class="detail-view"></div>
+    <div class="detail-stage">
+      <div class="detail-view"></div>
+      <div class="zoom-bar" role="toolbar" aria-label="Zoom">
+        <button data-z="out" aria-label="Dézoomer">−</button>
+        <button data-z="in" aria-label="Zoomer">+</button>
+        ${hatched ? '<button data-z="face" aria-pressed="false">👁 Visage</button>' : ''}
+        <button data-z="reset" aria-label="Recentrer">⟲</button>
+      </div>
+      <p class="hint">Glisser pour tourner · pincer ou molette pour zoomer</p>
+    </div>
     <div class="detail-info">
-      <h2>${isGoal ? '🎯 Chat cible' : hatched ? ind.name : 'Œuf mystère'}</h2>
+      <div class="name-row">
+        <h2 id="m-name">${isGoal ? '🎯 Chat cible' : hatched ? esc(ind.name) : 'Œuf mystère'}</h2>
+        ${!isGoal && hatched ? '<button id="m-rename" class="icon-btn small" aria-label="Renommer">✏️</button>' : ''}
+      </div>
       <p class="sub">${isGoal
         ? `Croisez des chats pour obtenir un chat ressemblant à au moins ${Math.round(GOAL_THRESHOLD * 100)}% à celui-ci.`
-        : `Génération ${ind.gen}${ind.parents ? ` · enfant de ${ind.parents.join(' × ')}` : ' · fondateur'}`}</p>
+        : `Génération ${ind.gen}${ind.parents ? ` · enfant de ${ind.parents.map(esc).join(' × ')}` : ' · fondateur'}`}</p>
       ${hatched ? `<p class="desc">${describe(p)}</p>` : '<p class="desc">Faites éclore cet œuf pour découvrir son génome… ou croisez-le à l\'aveugle !</p>'}
       ${hatched && ind.mutations?.length ? `<p class="muts">✨ Mutations : ${ind.mutations.map((m) => {
         const l = LOCI.find((x) => x.key === m.key);
@@ -365,10 +379,63 @@ function openDetail(id, isGoal = false) {
   vm.modalMode = true;
   modalView = vm.add($('.detail-view'), { phenotype: p, seed: ind.id, egg: !hatched, modal: true, zoom: 1 });
 
+  document.querySelectorAll('.zoom-bar button').forEach((b) => b.addEventListener('click', () => {
+    const v = modalView;
+    if (!v) return;
+    if (b.dataset.z === 'in') v.zoomBy(1.35);
+    if (b.dataset.z === 'out') v.zoomBy(1 / 1.35);
+    if (b.dataset.z === 'reset') { v.resetView(); document.querySelector('[data-z="face"]')?.setAttribute('aria-pressed', 'false'); }
+    if (b.dataset.z === 'face') {
+      v.focusHead = !v.focusHead;
+      b.setAttribute('aria-pressed', String(v.focusHead));
+      if (v.focusHead && v.targetZoom < 2) v.setZoom(2.2);
+      if (!v.focusHead) v.setZoom(1);
+    }
+  }));
+  $('#m-rename')?.addEventListener('click', () => startRename(ind.id));
   $('#m-hatch')?.addEventListener('click', () => { closeModal(); hatch(ind.id); });
   $('#m-fav')?.addEventListener('click', () => { closeModal(); toggleFav(ind.id); });
   $('#m-select')?.addEventListener('click', () => { closeModal(); toggleSelect(ind.id); });
   $('#m-skip')?.addEventListener('click', () => { state.goal = newGoal(); closeModal(); renderAll(); });
+}
+
+function startRename(id) {
+  const ind = findInd(id);
+  const h = $('#m-name');
+  if (!ind || !h) return;
+  const input = document.createElement('input');
+  input.className = 'name-input';
+  input.value = ind.name;
+  input.maxLength = 24;
+  input.setAttribute('aria-label', 'Nouveau nom');
+  h.replaceWith(input);
+  $('#m-rename').hidden = true;
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (ok) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim().replace(/\s+/g, ' ');
+    if (ok && name && name !== ind.name) renameCat(id, name);
+    const h2 = document.createElement('h2');
+    h2.id = 'm-name';
+    h2.textContent = findInd(id).name;
+    input.replaceWith(h2);
+    $('#m-rename').hidden = false;
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+function renameCat(id, name) {
+  // Le même chat peut exister dans la portée et dans la chatterie (copies après rechargement)
+  for (const i of [...state.population, ...state.favorites]) if (i.id === id) i.name = name;
+  renderAll();
+  toast(`Renommé en ${name} ✏️`);
 }
 
 function closeModal() {
@@ -424,6 +491,28 @@ $('#btn-new').addEventListener('click', () => {
   renderAll();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+// ---------------------------------------------------------------------------
+// Thème clair / sombre
+// ---------------------------------------------------------------------------
+const THEME_KEY = 'catlab-theme';
+const darkQuery = window.matchMedia('(prefers-color-scheme: light)');
+function getThemeChoice() {
+  try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; }
+}
+function applyTheme() {
+  const choice = getThemeChoice();
+  const theme = choice === 'auto' ? (darkQuery.matches ? 'light' : 'dark') : choice;
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'light' ? '#f6f1ea' : '#1d1530');
+  document.querySelectorAll('[data-theme-choice]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === choice)));
+}
+document.querySelectorAll('[data-theme-choice]').forEach((b) => b.addEventListener('click', () => {
+  try { localStorage.setItem(THEME_KEY, b.dataset.themeChoice); } catch { /* stockage indisponible */ }
+  applyTheme();
+}));
+darkQuery.addEventListener('change', applyTheme);
+applyTheme();
 
 renderAll();
 

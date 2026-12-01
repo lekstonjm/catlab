@@ -76,6 +76,11 @@ class CatView {
     this.modal = modal;
     this.fixed = fixed;
     this.zoom = zoom;
+    this.targetZoom = 1;
+    this.userZoom = 1;
+    this.pitch = 0.28;
+    this.focusHead = false;
+    this.focus = 0;
     this.phenotype = phenotype;
     this.seed = seed;
     this.scene = new THREE.Scene();
@@ -109,24 +114,58 @@ class CatView {
 
   setSelected(v) { this.targetHighlight = v ? 1 : 0; }
 
+  /** Zoom (1 = cadrage par défaut). Uniquement dans la vue détaillée. */
+  setZoom(z) { this.targetZoom = THREE.MathUtils.clamp(z, 0.8, 5); }
+  zoomBy(f) { this.setZoom(this.targetZoom * f); }
+  resetView() { this.setZoom(1); this.pitch = 0.28; this.focusHead = false; this.autoRotate = true; }
+
   bindDrag() {
-    let startX = 0, startYaw = 0, dragging = false;
+    // Pointeurs actifs (2 doigts = pincement pour zoomer)
+    const pts = new Map();
+    let startX = 0, startY = 0, startYaw = 0, startPitch = 0, pinch0 = 0, zoom0 = 1;
+    const interactive = this.modal;
     this.onDown = (e) => {
-      dragging = true; startX = e.clientX; startYaw = this.yaw; this.moved = false;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) {
+        startX = e.clientX; startY = e.clientY; startYaw = this.yaw; startPitch = this.pitch; this.moved = false;
+      } else if (pts.size === 2 && interactive) {
+        const [a, b] = [...pts.values()];
+        pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = this.targetZoom;
+      }
     };
     this.onMove = (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - startX;
-      if (Math.abs(dx) > 6) { this.moved = true; this.autoRotate = false; }
-      if (this.moved) this.yaw = startYaw + dx * 0.012;
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && interactive) {
+        const [a, b] = [...pts.values()];
+        this.setZoom(zoom0 * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(pinch0, 1));
+        this.moved = true; this.autoRotate = false;
+        return;
+      }
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (Math.abs(dx) > 6 || (interactive && Math.abs(dy) > 6)) { this.moved = true; this.autoRotate = false; }
+      if (this.moved) {
+        this.yaw = startYaw + dx * 0.012;
+        if (interactive) this.pitch = THREE.MathUtils.clamp(startPitch + dy * 0.004, -0.1, 1.2);
+      }
     };
-    this.onUp = () => {
-      dragging = false;
-      if (this.moved) setTimeout(() => { this.autoRotate = true; }, 2500);
+    this.onUp = (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size === 1) { const [p] = [...pts.values()]; startX = p.x; startY = p.y; startYaw = this.yaw; startPitch = this.pitch; }
+      if (pts.size === 0 && this.moved) {
+        clearTimeout(this.rotTimer);
+        this.rotTimer = setTimeout(() => { this.autoRotate = true; }, interactive ? 6000 : 2500);
+      }
+    };
+    this.onWheel = (e) => {
+      e.preventDefault();
+      this.zoomBy(Math.exp(-e.deltaY * 0.0015));
     };
     this.el.addEventListener('pointerdown', this.onDown);
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onUp);
+    if (interactive) this.el.addEventListener('wheel', this.onWheel, { passive: false });
   }
 
   update(t, aspect) {
@@ -177,10 +216,18 @@ class CatView {
     const vFov = THREE.MathUtils.degToRad(cam.fov);
     const distH = fitH / 2 / Math.tan(vFov / 2);
     const distW = fitW / 2 / (Math.tan(vFov / 2) * aspect);
-    const dist = Math.max(distH, distW) * 1.12 / this.zoom;
-    const targetY = this.cat ? height * 0.48 : 0.5;
-    cam.position.set(0, targetY + dist * 0.28, dist);
-    cam.lookAt(0, targetY, 0);
+    this.userZoom += (this.targetZoom - this.userZoom) * 0.2;
+    this.focus += ((this.focusHead && this.cat ? 1 : 0) - this.focus) * 0.12;
+    const dist = Math.max(distH, distW) * 1.12 / (this.zoom * this.userZoom);
+    // Point visé : centre du chat, ou sa tête (qui tourne avec lui) en mode "visage"
+    const target = new THREE.Vector3(0, this.cat ? height * 0.48 : 0.5, 0);
+    if (this.cat && this.focus > 0.001) {
+      const head = this.cat.headPos.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+      target.lerp(head, this.focus);
+    }
+    const p = this.pitch;
+    cam.position.set(target.x, target.y + Math.sin(p) * dist, target.z + Math.cos(p) * dist);
+    cam.lookAt(target);
     cam.updateProjectionMatrix();
   }
 
@@ -188,6 +235,9 @@ class CatView {
     this.el.removeEventListener('pointerdown', this.onDown);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onUp);
+    this.el.removeEventListener('wheel', this.onWheel);
+    clearTimeout(this.rotTimer);
     this.cat && this.cat.dispose();
     this.egg && this.egg.dispose();
   }

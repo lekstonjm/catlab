@@ -202,7 +202,7 @@ export function createCat(ph, seed = 0) {
     eyeUniforms.push(u);
     const m = new THREE.Mesh(eyeGeo, new THREE.ShaderMaterial({ vertexShader: eyeVertex, fragmentShader: eyeFragment, uniforms: u }));
     const dir = new THREE.Vector3(1, 0.12, s * 0.62).normalize();
-    m.position.set(a.headX, a.headY + a.headR * 0.12, 0).addScaledVector(dir, a.headR * 0.86);
+    m.position.set(a.headX, a.headY + a.headR * 0.12, 0).addScaledVector(dir, a.headR * 0.86 + ph.furLength * 0.3);
     m.scale.set(1, 1, 0.75);
     m.lookAt(m.position.clone().add(dir));
     group.add(m);
@@ -239,6 +239,7 @@ export function createCat(ph, seed = 0) {
   return {
     group,
     anatomy: a,
+    headPos: new THREE.Vector3(a.headX - centerX, a.headY, 0),
     height: a.headY + a.headR + a.earH,
     update(t) {
       uniforms.uTime.value = t + phase;
