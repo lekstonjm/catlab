@@ -24,6 +24,24 @@ Chaque chat a un **génome diploïde** : deux allèles par gène, un hérité de
 | Discrets (mendéliens) | motif, dilution, poil, reflet, yeux | allèle le plus **dominant** exprimé ; un récessif doit être en double |
 | Continus (0..1) | teinte, saturation, luminosité, couleur/échelle/contraste/ondulation du motif, panachure, longueur de fourrure, morphologie (corps, pattes, tête, oreilles, queue), couleur des yeux | **codominance** : moyenne des deux allèles (circulaire pour les teintes) |
 
+### Caractère
+
+Le gène **Caractère** est mendélien. Ordre de dominance :
+Joueur 😸 > *Farceur* 😼 (mutant) > Curieux 🧐 > Câlin 😻 > Grognon 😾 > Dormeur 😴 > Peureux 🙀.
+Le gène continu **Énergie** règle la vitesse des animations.
+
+Le caractère s'exprime dans l'attitude du chat (`TEMPERS` dans `src/catModel.js`) :
+
+| Caractère | Expression |
+|---|---|
+| Joueur | grosses pupilles rondes, sautille, tête penchée, queue qui remue vite, ♪ |
+| Farceur | clin d'œil, sautille, ★ |
+| Curieux | regarde autour de lui, oreilles en avant, ? |
+| Câlin | joues roses, clignements lents (« bisou de chat »), ronronne, ♥ |
+| Grognon | paupières en biais, pupilles en fente, moue, oreilles en arrière, détourne la tête, veine de colère |
+| Dormeur | paupières mi-closes, hoche la tête, respiration lente, z |
+| Peureux | pupilles dilatées, oreilles couchées, queue basse, tremble, se tasse, bouche en « o », ! |
+
 Ordre de dominance des motifs : Tigré > Tacheté > Rosettes > *Galaxie* > Marbré > Calico > Colourpoint > Uni.
 
 **Mutations** (taux réglable) : dérive gaussienne des gènes continus, et changement d'allèle pour les
@@ -32,7 +50,7 @@ poil *Laineux*, yeux *Vairons* ou *Luminescents*. Le carnet de découvertes les 
 
 ## Rendu (`src/shaders.js`, `src/catModel.js`, `src/views.js`)
 
-- **Forme** : le corps est construit à partir des gènes de morphologie (ellipsoïdes, capsules, cônes,
+- **Forme** : proportions « chibi » (grosse tête, grands yeux, corps rond) ; le corps est construit à partir des gènes de morphologie (ellipsoïdes, capsules, cônes,
   queue en tube effilé), fusionné en une seule géométrie.
 - **Fourrure** : technique des *shells* — la géométrie est instanciée en N couches extrudées le long des
   normales (avec gravité / frisure) ; le fragment shader ne garde que les brins assez hauts.

@@ -160,7 +160,15 @@ uniform float uFurLen;
 uniform float uCurl;
 uniform vec3 uTailPivot;
 uniform vec3 uBodyCenter;
-uniform float uWag;
+// Attitude (pilotée par le gène de caractère, voir catModel.js)
+uniform float uWagSpeed;   // vitesse de la queue
+uniform float uWagAmp;     // amplitude de la queue
+uniform float uTailDrop;   // >0 : queue basse / rentrée
+uniform float uBreath;     // amplitude de la respiration
+uniform float uBreathSpeed;
+uniform float uEarAngle;   // >0 : oreilles couchées sur les côtés
+uniform vec3 uEarBase;     // base des oreilles (z absolu)
+uniform mat4 uHeadMat;     // mouvement de la tête (inclinaison, hochement)
 
 varying vec3 vRest;
 varying vec3 vNormal;
@@ -168,6 +176,7 @@ varying vec3 vView;
 varying float vLayer;
 varying float vPart;
 
+vec3 rotX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); }
 vec3 rotY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
 vec3 rotZ(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z); }
 
@@ -180,17 +189,30 @@ void main() {
 
   // Respiration
   if (aPart < 0.5) {
-    float b = 1.0 + sin(uTime * 2.2) * 0.018;
+    float b = 1.0 + sin(uTime * uBreathSpeed) * uBreath;
     p = uBodyCenter + (p - uBodyCenter) * vec3(1.0, b, b);
   }
-  // Queue qui remue : rotation progressive depuis la base
+  // Oreilles : se couchent vers l'extérieur et l'arrière
+  if (aPart > 1.5 && aPart < 2.5) {
+    float side = sign(p.z);
+    vec3 piv = vec3(uEarBase.x, uEarBase.y, side * uEarBase.z);
+    float a = side * uEarAngle;
+    p = piv + rotZ(rotX(p - piv, a), uEarAngle * 0.35);
+    n = rotZ(rotX(n, a), uEarAngle * 0.35);
+  }
+  // Tête, museau et oreilles suivent les mouvements de la tête
+  if (aPart > 0.5 && aPart < 2.5 || aPart > 4.5) {
+    p = (uHeadMat * vec4(p, 1.0)).xyz;
+    n = mat3(uHeadMat) * n;
+  }
+  // Queue : remue depuis la base, plus ou moins haute selon l'humeur
   if (aPart > 3.5 && aPart < 4.5) {
     vec3 d = p - uTailPivot;
     float k = clamp(length(d) * 1.4, 0.0, 1.0);
-    float a = sin(uTime * 2.4 - k * 2.0) * 0.45 * k * uWag;
+    float a = sin(uTime * uWagSpeed - k * 2.0) * uWagAmp * k;
     p = uTailPivot + rotY(d, a);
     n = rotY(n, a);
-    float lift = sin(uTime * 1.3) * 0.15 * k;
+    float lift = sin(uTime * 1.3) * 0.12 * k + uTailDrop * k;
     p = uTailPivot + rotZ(p - uTailPivot, lift);
     n = rotZ(n, lift);
   }
@@ -215,6 +237,9 @@ uniform float uSheen;
 uniform float uIrid;
 uniform float uCurl;
 uniform float uHighlight;
+uniform vec3 uMouth;
+uniform float uMouthShape;
+uniform float uBlush;
 
 varying vec3 vRest;
 varying vec3 vNormal;
@@ -239,6 +264,38 @@ void main() {
 
   float emissive;
   vec3 col = coatColor(vRest, emissive);
+
+  // Joues roses
+  if (uBlush > 0.0) {
+    vec3 cheek = vec3(uMouth.x - uAnat2.x * 0.3, uMouth.y + uAnat2.x * 0.1, uAnat2.x * 0.55);
+    vec3 d = vRest - vec3(cheek.xy, sign(vRest.z) * cheek.z);
+    float b = 1.0 - smoothstep(uAnat2.x * 0.1, uAnat2.x * 0.24, length(d * vec3(1.6, 1.4, 1.0)));
+    col = mix(col, vec3(1.0, 0.55, 0.62), b * uBlush * 0.55);
+  }
+  // Bouche : « ω » (content), arc inversé (grognon) ou petit « o » (peureux)
+  {
+    vec3 d = vRest - uMouth;
+    float r = uAnat2.x * 0.085;
+    float w = uAnat2.x * 0.018;
+    float front = step(-uAnat2.x * 0.2, d.x);
+    float line = 0.0;
+    if (uMouthShape < 0.5) {
+      for (int i = 0; i < 2; i++) {
+        float s = i == 0 ? -1.0 : 1.0;
+        float dist = length(vec2(d.y, d.z - s * r));
+        line = max(line, (1.0 - smoothstep(w * 0.5, w, abs(dist - r))) * step(d.y, 0.0));
+      }
+    } else if (uMouthShape < 1.5) {
+      float dist = length(vec2(d.y + r * 2.2, d.z));
+      line = (1.0 - smoothstep(w * 0.5, w, abs(dist - r * 1.6))) * step(-r * 1.2, d.y);
+    } else {
+      float dist = length(vec2((d.y + r * 0.9) * 0.8, d.z));
+      line = 1.0 - smoothstep(w * 0.5, w, abs(dist - r * 0.7));
+    }
+    // philtrum : petit trait entre la truffe et la bouche
+    line = max(line, (1.0 - smoothstep(w * 0.5, w, abs(d.z))) * step(0.0, d.y) * step(d.y, r * 1.2));
+    col = mix(col, vec3(0.16, 0.08, 0.1), line * front);
+  }
 
   // Intérieur rose des oreilles
   if (vPart > 1.5 && vPart < 2.5) {
@@ -293,36 +350,54 @@ void main() {
 
 export const eyeFragment = /* glsl */ `
 uniform vec3 uIris;
+uniform vec3 uLidColor;
 uniform float uGlow;
 uniform float uTime;
-uniform float uBlink;
+uniform float uBlink;   // clignement (0 ouvert, 1 fermé)
+uniform float uLid;     // paupière au repos (endormi, grognon…)
+uniform float uTilt;    // paupière inclinée (air grognon)
+uniform float uSide;    // -1 / 1 : œil gauche ou droit
+uniform float uPupil;   // largeur de la pupille
 varying vec3 vObj;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
   vec3 p = vObj;
-  // Paupières : l'œil se ferme lors du clignement
-  if (abs(p.y) > (1.0 - uBlink) * 0.95 + 0.02 && p.z > 0.0) {
-    gl_FragColor = vec4(0.08, 0.06, 0.06, 1.0);
-    return;
-  }
-  float d = length(p.xy);
-  vec3 col = uIris;
-  // Stries radiales de l'iris
-  float ang = atan(p.y, p.x);
-  col *= 0.8 + 0.25 * sin(ang * 24.0) * smoothstep(0.1, 0.6, d);
-  col = mix(col * 1.25, col * 0.55, smoothstep(0.35, 0.75, d));
-  // Pupille en fente verticale
-  float pupilW = 0.12 + 0.06 * sin(uTime * 0.7);
-  float pupil = 1.0 - smoothstep(pupilW, pupilW + 0.04, abs(p.x) / (1.0 - abs(p.y) * 0.85 + 0.001));
-  pupil *= step(0.0, p.z) * step(abs(p.y), 0.75);
-  col = mix(col, vec3(0.02), pupil);
-  // Reflets
   vec3 n = normalize(vNormal);
   vec3 v = normalize(vView);
   vec3 L = normalize(vec3(0.45, 0.85, 0.55));
-  float spec = pow(max(dot(reflect(-L, n), v), 0.0), 80.0);
-  col += vec3(spec) * 1.2;
+  float diff = max(dot(n, L) * 0.5 + 0.5, 0.0);
+
+  // Paupière supérieure : bord courbe qui descend avec le clignement
+  float closed = max(uBlink, uLid);
+  float top = mix(1.05, -0.12, closed) + closed * 0.35 * p.x * p.x - uTilt * p.x * uSide;
+  if (p.y > top) {
+    vec3 lid = uLidColor * (0.45 + diff * 0.7);
+    // trait de cils au bord de la paupière
+    lid = mix(lid, vec3(0.1, 0.06, 0.08), 1.0 - smoothstep(0.05, 0.13, p.y - top));
+    gl_FragColor = vec4(lid, 1.0);
+    return;
+  }
+
+  // Iris : grand, dégradé (plus clair en bas), contour sombre
+  float d = length(p.xy);
+  vec3 col = mix(uIris * 0.5, uIris * 1.35 + 0.08, smoothstep(0.5, -0.8, p.y));
+  float ang = atan(p.y, p.x);
+  col *= 0.9 + 0.12 * sin(ang * 18.0) * smoothstep(0.2, 0.7, d);
+  col = mix(col, uIris * 0.25, smoothstep(0.78, 0.95, d));
+
+  // Pupille ovale (dilatée = peur / jeu, fente = mauvaise humeur)
+  float pw = uPupil * (1.0 + 0.06 * sin(uTime * 0.9));
+  float pupil = 1.0 - smoothstep(0.95, 1.05, length(vec2(p.x / pw, (p.y + 0.02) / 0.68)));
+  col = mix(col, vec3(0.03, 0.02, 0.05), pupil);
+
+  // Reflets « kawaii » : un grand et un petit point de lumière
+  float h1 = 1.0 - smoothstep(0.16, 0.2, length(p.xy - vec2(-0.3, 0.34)));
+  float h2 = 1.0 - smoothstep(0.07, 0.1, length(p.xy - vec2(0.26, -0.3)));
+  col = mix(col, vec3(1.0), max(h1, h2 * 0.85));
+
+  float spec = pow(max(dot(reflect(-L, n), v), 0.0), 60.0);
+  col += vec3(spec) * 0.5;
   col += uIris * uGlow * (0.6 + 0.3 * sin(uTime * 3.0)) * (1.0 - pupil);
   gl_FragColor = vec4(col, 1.0);
 }

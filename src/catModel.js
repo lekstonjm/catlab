@@ -63,62 +63,71 @@ function taperedTube(curve, r0, r1, tubular = 40, radial = 12) {
 
 /** Calcule les dimensions du chat à partir des gènes de forme (0..1). */
 export function anatomy(shape) {
-  const L = 0.85 + shape.bodyLength * 0.55;
-  const W = 0.78 + shape.bodyWidth * 0.5;
-  const legLen = 0.22 + shape.legLength * 0.32;
-  const headR = 0.25 + shape.headSize * 0.12;
-  const earH = 0.12 + shape.earSize * 0.18;
-  const earW = 0.065 + shape.earSize * 0.045;
-  const tailLen = 0.35 + shape.tailLength * 0.85;
+  // Proportions « chibi » : grosse tête, corps rond et compact, pattes courtes
+  const L = 0.72 + shape.bodyLength * 0.42;
+  const W = 0.85 + shape.bodyWidth * 0.45;
+  const legLen = 0.15 + shape.legLength * 0.22;
+  const headR = 0.31 + shape.headSize * 0.11;
+  const earH = 0.12 + shape.earSize * 0.14;
+  const earW = 0.085 + shape.earSize * 0.045;
+  const tailLen = 0.35 + shape.tailLength * 0.75;
   const bodyY = legLen + 0.2 * W;
-  const headX = L * 0.5 + headR * 0.55;
-  const headY = bodyY + 0.26 + headR * 0.35;
-  const tailX = -L * 0.52;
+  const headX = L * 0.42 + headR * 0.55;
+  const headY = bodyY + 0.24 + headR * 0.45;
+  const tailX = -L * 0.5;
   return { L, W, legLen, headR, earH, earW, tailLen, bodyY, headX, headY, tailX };
 }
 
 function buildFurGeometry(a) {
-  const { L, W, legLen, headR, earH, earW, tailLen, bodyY, headX, headY, tailX } = a;
+  const { L, W, headR, earH, earW, tailLen, bodyY, headX, headY, tailX } = a;
   const parts = [];
 
-  // Corps : poitrail, ventre, hanches
-  parts.push(tag(sphere(1, L * 0.5, 0.23 * W, 0.22 * W, 0, bodyY, 0, 36), PART.body, 1));
-  parts.push(tag(sphere(0.26 * W, 1, 1.02, 0.95, L * 0.24, bodyY + 0.02, 0), PART.body, 1));
-  parts.push(tag(sphere(0.25 * W, 1.05, 1, 0.98, -L * 0.25, bodyY + 0.01, 0), PART.body, 1.05));
+  // Corps rond : ventre, poitrail, hanches
+  parts.push(tag(sphere(1, L * 0.5, 0.25 * W, 0.24 * W, 0, bodyY, 0, 36), PART.body, 1));
+  parts.push(tag(sphere(0.27 * W, 1, 1.02, 0.97, L * 0.22, bodyY + 0.03, 0), PART.body, 1));
+  parts.push(tag(sphere(0.27 * W, 1.05, 1, 1, -L * 0.22, bodyY + 0.01, 0), PART.body, 1.05));
   // Cou
-  parts.push(tag(sphere(0.16 * W, 1.1, 1.3, 1, L * 0.38, bodyY + 0.16, 0), PART.body, 0.9));
+  parts.push(tag(sphere(0.17 * W, 1.1, 1.3, 1, L * 0.34, bodyY + 0.17, 0), PART.body, 0.9));
 
-  // Tête + joues + museau
-  parts.push(tag(sphere(headR, 0.95, 0.88, 1.05, headX, headY, 0, 32), PART.head, 0.55));
+  // Tête ronde + bonnes joues + petit museau
+  parts.push(tag(sphere(headR, 1.0, 0.92, 1.08, headX, headY, 0, 36), PART.head, 0.5));
   for (const s of [-1, 1]) {
-    parts.push(tag(sphere(headR * 0.5, 1, 0.85, 1, headX + headR * 0.35, headY - headR * 0.3, s * headR * 0.45), PART.head, 0.6));
+    parts.push(tag(sphere(headR * 0.55, 1, 0.82, 1, headX + headR * 0.3, headY - headR * 0.32, s * headR * 0.45), PART.head, 0.6));
   }
-  parts.push(tag(sphere(headR * 0.38, 0.85, 0.7, 1.15, headX + headR * 0.8, headY - headR * 0.25, 0, 20), PART.muzzle, 0.25));
+  parts.push(tag(sphere(headR * 0.3, 0.8, 0.62, 1.2, headX + headR * 0.84, headY - headR * 0.3, 0, 20), PART.muzzle, 0.2));
 
-  // Oreilles (cônes aplatis)
+  // Oreilles : cônes larges et arrondis, bien écartés
   for (const s of [-1, 1]) {
-    const e = new THREE.ConeGeometry(earW, earH, 14, 3);
+    const e = new THREE.ConeGeometry(earW, earH, 16, 4);
+    // bout arrondi : on tasse le sommet du cône
+    const pos = e.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / earH + 0.5; // 0 base .. 1 pointe
+      const k = 1 + 0.35 * Math.sin(y * Math.PI) ;
+      pos.setX(i, pos.getX(i) * k);
+      pos.setZ(i, pos.getZ(i) * k);
+    }
+    e.computeVertexNormals();
     e.translate(0, earH / 2, 0);
-    e.scale(0.45, 1, 1);
-    e.rotateX(s * 0.38);
-    e.rotateZ(-0.12);
-    e.translate(headX - headR * 0.08, headY + headR * 0.62, s * headR * 0.48);
+    e.scale(0.5, 1, 1);
+    e.rotateX(s * 0.42);
+    e.rotateZ(-0.08);
+    e.translate(headX - headR * 0.1, headY + headR * 0.6, s * headR * 0.5);
     parts.push(tag(e, PART.ear, 0.35));
   }
 
-  // Pattes + coussinets
-  const legR = 0.062 * W;
+  // Pattes courtes et gros coussinets
+  const legR = 0.07 * W;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const x = sx * L * 0.3 + (sx > 0 ? 0.02 : 0);
-      const z = sz * 0.12 * W;
+      const x = sx * L * 0.28 + (sx > 0 ? 0.02 : 0);
+      const z = sz * 0.13 * W;
       const len = Math.max(0.02, bodyY - 2 * legR);
       const g = new THREE.CapsuleGeometry(legR, len, 6, 14);
       g.translate(x, legR + len / 2, z);
       parts.push(tag(g, PART.leg, 0.6));
-      // cuisse
-      if (sx < 0) parts.push(tag(sphere(0.12 * W, 1, 1.3, 0.8, x + 0.03, bodyY - 0.08, z * 1.05), PART.leg, 0.9));
-      parts.push(tag(sphere(legR * 1.35, 1.35, 0.6, 1.05, x + 0.035, legR * 0.6, z), PART.leg, 0.45));
+      if (sx < 0) parts.push(tag(sphere(0.13 * W, 1, 1.2, 0.8, x + 0.03, bodyY - 0.06, z * 1.05), PART.leg, 0.9));
+      parts.push(tag(sphere(legR * 1.5, 1.3, 0.65, 1.1, x + 0.04, legR * 0.65, z), PART.leg, 0.45));
     }
   }
 
@@ -131,12 +140,60 @@ function buildFurGeometry(a) {
     base.clone().add(new THREE.Vector3(-0.28, 0.66, 0.06).multiplyScalar(tailLen)),
     base.clone().add(new THREE.Vector3(-0.14, 0.86, 0.04).multiplyScalar(tailLen)),
   ]);
-  for (const g of taperedTube(curve, 0.055 * W, 0.035, 40, 12)) parts.push(tag(g, PART.tail, 1.3));
+  for (const g of taperedTube(curve, 0.06 * W, 0.04, 40, 12)) parts.push(tag(g, PART.tail, 1.3));
 
-  // Fusion (les géométries doivent être toutes indexées)
   const merged = mergeGeometries(parts.map((g) => (g.index ? g : g.toNonIndexed())), false);
   parts.forEach((g) => g.dispose());
   return { geometry: merged, tailPivot: base };
+}
+
+// ---------------------------------------------------------------------------
+// Caractères : comment chaque allèle du gène « temper » se traduit en attitude
+// ---------------------------------------------------------------------------
+//  lid      paupière au repos         pupil   largeur de pupille
+//  tilt     paupière inclinée         ear     oreilles couchées (rad)
+//  tail     queue basse (rad)         wag     vitesse / amplitude de la queue
+//  mouth    0 ω · 1 grognon · 2 o     blush   joues roses
+//  emote    bulle d'humeur            moves   animations spécifiques
+export const TEMPERS = {
+  playful:   { lid: 0,    tilt: 0,   pupil: 0.5,  ear: -0.05, tail: -0.15, wag: [5, 0.6],   mouth: 0, blush: 0.6, emote: ['♪', '#ffc93c'], moves: ['bounce', 'headTilt'] },
+  prankster: { lid: 0.1,  tilt: 0.1, pupil: 0.4,  ear: 0,     tail: -0.1,  wag: [3, 0.5],   mouth: 0, blush: 0.4, emote: ['★', '#ffd84a'], moves: ['wink', 'headTilt', 'bounce'] },
+  curious:   { lid: 0,    tilt: 0,   pupil: 0.42, ear: -0.12, tail: -0.2,  wag: [2, 0.25],  mouth: 0, blush: 0.4, emote: ['?', '#7fd3ff'], moves: ['lookAround'] },
+  cuddly:    { lid: 0.18, tilt: 0,   pupil: 0.38, ear: 0,     tail: 0,     wag: [1.6, 0.3], mouth: 0, blush: 1,   emote: ['♥', '#ff6fa5'], moves: ['slowBlink', 'headTilt', 'purr'] },
+  grumpy:    { lid: 0.42, tilt: 0.4, pupil: 0.16, ear: 0.45,  tail: 0.1,   wag: [1.3, 0.8], mouth: 1, blush: 0,   emote: ['#', '#ff5a4f'], moves: ['flick'] },
+  sleepy:    { lid: 0.62, tilt: -0.1, pupil: 0.3, ear: 0.2,   tail: 0.35,  wag: [0.7, 0.12], mouth: 0, blush: 0.35, emote: ['z', '#b7a7ff'], moves: ['nod', 'deepBreath'] },
+  fearful:   { lid: 0,    tilt: -0.2, pupil: 0.62, ear: 1.0,  tail: 0.9,   wag: [1, 0.08],  mouth: 2, blush: 0.2, emote: ['!', '#ffe14d'], moves: ['tremble', 'crouch'] },
+};
+
+const emoteTextures = new Map();
+function emoteTexture(char, color) {
+  const key = char + color;
+  if (emoteTextures.has(key)) return emoteTextures.get(key);
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.lineJoin = 'round';
+  if (char === '#') {
+    // « veine de colère » façon manga, dessinée à la main
+    g.strokeStyle = color; g.lineWidth = 14; g.lineCap = 'round';
+    for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      g.beginPath();
+      g.moveTo(64 + sx * 14, 64 + sy * 44);
+      g.quadraticCurveTo(64 + sx * 16, 64 + sy * 16, 64 + sx * 44, 64 + sy * 14);
+      g.stroke();
+    }
+  } else {
+    g.font = 'bold 96px system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 14; g.strokeStyle = '#2a1030';
+    g.strokeText(char, 64, 68);
+    g.fillStyle = color;
+    g.fillText(char, 64, 68);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  emoteTextures.set(key, tex);
+  return tex;
 }
 
 /**
@@ -146,6 +203,8 @@ function buildFurGeometry(a) {
 export function createCat(ph, seed = 0) {
   const a = anatomy(ph.shape);
   const { geometry, tailPivot } = buildFurGeometry(a);
+  const temper = TEMPERS[ph.temper] || TEMPERS.curious;
+  const energy = 0.65 + (ph.energy ?? 0.5) * 0.7; // vitesse des animations
 
   // Instancing : une instance par couche de fourrure (0 = peau)
   const layers = FUR_LAYERS;
@@ -157,6 +216,10 @@ export function createCat(ph, seed = 0) {
   inst.setAttribute('aLayer', new THREE.InstancedBufferAttribute(layerData, 1));
   inst.instanceCount = layers + 1;
   inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 2);
+
+  const nosePos = new THREE.Vector3(a.headX + a.headR * 1.1, a.headY - a.headR * 0.17, 0);
+  const neck = new THREE.Vector3(a.L * 0.36, a.bodyY + 0.12, 0);
+  const headMat = new THREE.Matrix4();
 
   const uniforms = {
     uTime: { value: 0 },
@@ -177,47 +240,76 @@ export function createCat(ph, seed = 0) {
     uIrid: { value: ph.iridescence },
     uTailPivot: { value: tailPivot },
     uBodyCenter: { value: new THREE.Vector3(0, a.bodyY, 0) },
-    uWag: { value: 1 },
+    uWagSpeed: { value: temper.wag[0] * energy },
+    uWagAmp: { value: temper.wag[1] },
+    uTailDrop: { value: temper.tail },
+    uBreath: { value: temper.moves.includes('deepBreath') ? 0.04 : 0.018 },
+    uBreathSpeed: { value: (temper.moves.includes('deepBreath') ? 1.2 : 2.2) * energy },
+    uEarAngle: { value: temper.ear },
+    uEarBase: { value: new THREE.Vector3(a.headX - a.headR * 0.1, a.headY + a.headR * 0.6, a.headR * 0.5) },
+    uHeadMat: { value: headMat },
+    uMouth: { value: nosePos.clone().add(new THREE.Vector3(-a.headR * 0.05, -a.headR * 0.12, 0)) },
+    uMouthShape: { value: temper.mouth },
+    uBlush: { value: temper.blush },
     uHighlight: { value: 0 },
   };
   const furMat = new THREE.ShaderMaterial({ vertexShader: furVertex, fragmentShader: furFragment, uniforms, side: THREE.DoubleSide });
   const fur = new THREE.Mesh(inst, furMat);
   fur.frustumCulled = false;
 
+  // group (rotation de la vue) > rig (posture, sauts) > fourrure + tête
   const group = new THREE.Group();
-  group.add(fur);
+  const rig = new THREE.Group();
+  group.add(rig);
+  rig.add(fur);
+  const head = new THREE.Group();
+  head.matrixAutoUpdate = false;
+  rig.add(head);
 
-  // Yeux
-  const eyeGeo = new THREE.SphereGeometry(a.headR * 0.2, 24, 16);
+  // Grands yeux expressifs
+  const eyeGeo = new THREE.SphereGeometry(a.headR * 0.26, 28, 20);
   const eyes = [];
   const eyeUniforms = [];
+  const lidColor = new THREE.Color().setRGB(...(ph.pattern === 'point' ? ph.patternColor : ph.base));
   [ph.eyeColor, ph.eyeColor2].forEach((c, i) => {
     const s = i === 0 ? -1 : 1;
     const u = {
       uIris: { value: new THREE.Color().setRGB(...c) },
+      uLidColor: { value: lidColor },
       uGlow: { value: ph.eyeGlow },
       uTime: { value: 0 },
       uBlink: { value: 0 },
+      uLid: { value: temper.lid },
+      uTilt: { value: temper.tilt },
+      uSide: { value: s },
+      uPupil: { value: temper.pupil },
     };
     eyeUniforms.push(u);
     const m = new THREE.Mesh(eyeGeo, new THREE.ShaderMaterial({ vertexShader: eyeVertex, fragmentShader: eyeFragment, uniforms: u }));
-    const dir = new THREE.Vector3(1, 0.12, s * 0.62).normalize();
-    m.position.set(a.headX, a.headY + a.headR * 0.12, 0).addScaledVector(dir, a.headR * 0.86 + ph.furLength * 0.3);
-    m.scale.set(1, 1, 0.75);
+    const dir = new THREE.Vector3(1, 0.06, s * 0.42).normalize();
+    m.position.set(a.headX, a.headY + a.headR * 0.02, 0).addScaledVector(dir, a.headR * 0.97 + ph.furLength * 0.3);
+    m.scale.set(1, 1, 0.55);
     m.lookAt(m.position.clone().add(dir));
-    group.add(m);
+    head.add(m);
     eyes.push(m);
   });
 
-  // Truffe
-  const noseGeo = new THREE.SphereGeometry(a.headR * 0.09, 12, 8);
-  noseGeo.scale(0.7, 0.6, 1.1);
+  // Petite truffe
+  const noseGeo = new THREE.SphereGeometry(a.headR * 0.06, 12, 8);
+  noseGeo.scale(0.7, 0.6, 1.25);
   const nose = new THREE.Mesh(noseGeo, new THREE.ShaderMaterial({
     vertexShader: simpleVertex, fragmentShader: simpleFragment,
-    uniforms: { uColor: { value: new THREE.Color(ph.pattern === 'galaxy' ? 0x221133 : 0xd4848a) } },
+    uniforms: { uColor: { value: new THREE.Color(ph.pattern === 'galaxy' ? 0x221133 : 0xf08f9c) } },
   }));
-  nose.position.set(a.headX + a.headR * 1.1, a.headY - a.headR * 0.12, 0);
-  group.add(nose);
+  nose.position.copy(nosePos);
+  head.add(nose);
+
+  // Bulle d'humeur
+  const emote = new THREE.Sprite(new THREE.SpriteMaterial({ map: emoteTexture(...temper.emote), transparent: true, depthWrite: false }));
+  const emoteBase = new THREE.Vector3(a.headX + a.headR * 0.4, a.headY + a.headR + a.earH * 0.6, 0);
+  emote.position.copy(emoteBase);
+  emote.material.opacity = 0;
+  rig.add(emote);
 
   // Ombre portée
   const shadow = new THREE.Mesh(
@@ -230,11 +322,15 @@ export function createCat(ph, seed = 0) {
 
   // Centrage horizontal
   const centerX = (a.headX + a.headR + a.tailX - a.tailLen * 0.3) / 2;
-  for (const c of group.children) c.position.x -= centerX;
-  shadow.position.x += centerX * 0.4;
+  rig.position.x = -centerX;
+  shadow.position.x = -centerX * 0.6;
 
   let nextBlink = 1 + Math.random() * 4;
   const phase = Math.random() * 10;
+  const has = (m) => temper.moves.includes(m);
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const tmp = new THREE.Matrix4();
 
   return {
     group,
@@ -242,22 +338,74 @@ export function createCat(ph, seed = 0) {
     headPos: new THREE.Vector3(a.headX - centerX, a.headY, 0),
     height: a.headY + a.headR + a.earH,
     update(t) {
+      const T = (t + phase) * energy;
       uniforms.uTime.value = t + phase;
       for (const u of eyeUniforms) u.uTime.value = t + phase;
-      // Clignement des yeux
+
+      // --- posture du corps
+      let y = 0, x = 0, squash = 1;
+      if (has('bounce')) {
+        const h = Math.max(0, Math.sin(T * 3.2));
+        y = h * h * 0.08;
+        squash = 1 - (1 - h) * 0.03;
+      }
+      if (has('tremble')) x = Math.sin(t * 47) * 0.005;
+      if (has('crouch')) squash *= 0.9;
+      if (has('purr')) x = Math.sin(t * 60) * 0.0015;
+      rig.position.set(-centerX + x, y, 0);
+      rig.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+      shadow.material.uniforms.uOpacity.value = 0.35 - y * 1.5;
+
+      // --- mouvements de la tête (pivot au cou)
+      let tiltX = 0, yaw = 0, pitch = 0;
+      if (has('headTilt')) tiltX = Math.sin(T * 0.9) * 0.22;
+      if (has('lookAround')) { yaw = Math.sin(T * 0.7) * 0.45; tiltX = Math.sin(T * 1.1 + 1) * 0.25; }
+      if (has('nod')) pitch = -0.12 - Math.max(0, Math.sin(T * 0.45)) * 0.18;
+      if (has('flick')) yaw = 0.25 + Math.sin(T * 0.3) * 0.1; // détourne la tête, vexé
+      if (has('crouch')) pitch = -0.08;
+      e.set(tiltX, yaw, pitch, 'YXZ');
+      q.setFromEuler(e);
+      headMat.makeTranslation(neck.x, neck.y, neck.z)
+        .multiply(tmp.makeRotationFromQuaternion(q))
+        .multiply(tmp.makeTranslation(-neck.x, -neck.y, -neck.z));
+      head.matrix.copy(headMat);
+      head.matrixWorldNeedsUpdate = true;
+
+      // --- clignements (lents chez le câlin = « bisou de chat »)
+      const blinkLen = has('slowBlink') ? 0.7 : 0.18;
       const dt = t - nextBlink;
       let blink = 0;
       if (dt > 0) {
-        blink = Math.sin(Math.min(dt / 0.18, 1) * Math.PI);
-        if (dt > 0.18) nextBlink = t + 2 + Math.random() * 5;
+        blink = Math.sin(Math.min(dt / blinkLen, 1) * Math.PI);
+        if (has('slowBlink')) blink = Math.min(1, blink * 1.6);
+        if (dt > blinkLen) nextBlink = t + 2 + Math.random() * 4;
       }
-      for (const u of eyeUniforms) u.uBlink.value = blink;
+      eyeUniforms[0].uBlink.value = blink;
+      eyeUniforms[1].uBlink.value = blink;
+      if (has('wink')) {
+        const w = Math.max(0, Math.sin(T * 0.8));
+        eyeUniforms[1].uBlink.value = Math.max(blink, w > 0.97 ? 1 : 0);
+      }
+
+      // --- bulle d'humeur (apparaît, monte et s'efface)
+      const period = 4.5;
+      const u = ((t + phase * 3) % period) / period;
+      const show = u < 0.4 ? u / 0.4 : 1;
+      const k = u < 0.4 ? Math.sin(show * Math.PI) : 0;
+      emote.material.opacity = k;
+      const sz = a.headR * 0.55 * (0.7 + 0.3 * Math.min(1, show * 3));
+      emote.scale.set(sz, sz, sz);
+      emote.position.copy(emoteBase);
+      emote.position.y += show * 0.15;
+      if (temper.emote[0] === 'z') emote.position.x -= show * 0.08;
+      emote.material.rotation = Math.sin(t * 3) * 0.15;
     },
     setHighlight(v) { uniforms.uHighlight.value = v; },
     dispose() {
       inst.dispose(); geometry.dispose(); furMat.dispose();
-      eyeGeo.dispose(); eyes.forEach((e) => e.material.dispose());
+      eyeGeo.dispose(); eyes.forEach((m) => m.material.dispose());
       noseGeo.dispose(); nose.material.dispose();
+      emote.material.dispose();
       shadow.geometry.dispose(); shadow.material.dispose();
     },
   };

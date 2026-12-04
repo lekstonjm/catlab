@@ -62,3 +62,22 @@ test('le phénotype est cohérent et la ressemblance est maximale avec soi-même
   assert.ok(Math.abs(similarity(p, p) - 1) < 1e-9);
   assert.ok(similarity(p, express(randomGenome())) <= 1);
 });
+
+test('le caractère est un gène mendélien : peureux est récessif', () => {
+  const g = randomGenome();
+  g.temper = ['fearful', 'playful'];
+  assert.equal(express(g).temper, 'playful');
+  g.temper = ['fearful', 'fearful'];
+  assert.equal(express(g).temper, 'fearful');
+});
+
+test('une ancienne sauvegarde sans les nouveaux gènes est réparée', async () => {
+  const { repairGenome } = await import('../src/genetics.js');
+  const g = randomGenome();
+  delete g.temper; delete g.energy;
+  assert.equal(repairGenome(g), true);
+  assert.equal(g.temper.length, 2);
+  assert.ok(typeof g.energy[0] === 'number');
+  assert.equal(repairGenome(g), false);
+  express(g);
+});

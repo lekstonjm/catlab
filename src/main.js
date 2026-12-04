@@ -1,7 +1,7 @@
 import './style.css';
 import {
   LOCI, randomGenome, cross, express, describe, similarity, randomName,
-  traitsOf, ALL_TRAITS, traitLabel, expressValue, hslToRgb,
+  traitsOf, ALL_TRAITS, traitLabel, expressValue, hslToRgb, repairGenome, temperText,
 } from './genetics.js';
 import { ViewManager } from './views.js';
 import { setFurQuality } from './catModel.js';
@@ -54,7 +54,11 @@ function save() {
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (s && s.population && s.goal) return s;
+    if (s && s.population && s.goal) {
+      // Les sauvegardes d'avant l'ajout d'un gène reçoivent des allèles aléatoires
+      for (const i of [...s.population, ...(s.favorites || []), s.goal]) repairGenome(i.genome);
+      return s;
+    }
   } catch { /* sauvegarde absente ou corrompue */ }
   return null;
 }
@@ -154,6 +158,7 @@ function renderGrid() {
       ${score !== null ? `<div class="match" style="--m:${score}%">${score}%</div>` : ''}
       <div class="meta">
         <b>${ind.hatched ? esc(ind.name) : 'Œuf'}</b>
+        ${ind.hatched ? `<span class="temper">${temperText(p)}</span>` : ''}
         <small>${ind.hatched ? describe(p) : 'Gén. ' + ind.gen + ' · ' + 'à éclore'}</small>
       </div>
       <div class="actions">
@@ -276,7 +281,7 @@ function hatch(id, quiet = false) {
       // Met à jour la carte sans recréer la vue 3D (l'animation continue)
       card.classList.remove('egg');
       const p = ph(ind);
-      card.querySelector('.meta').innerHTML = `<b>${esc(ind.name)}</b><small>${describe(p)}</small>`;
+      card.querySelector('.meta').innerHTML = `<b>${esc(ind.name)}</b><span class="temper">${temperText(p)}</span><small>${describe(p)}</small>`;
       const score = Math.round(similarity(p, express(state.goal.genome)) * 100);
       card.insertAdjacentHTML('beforeend', `<div class="match" style="--m:${score}%">${score}%</div>`);
       if (ind.mutations?.length) card.insertAdjacentHTML('beforeend', '<div class="mut">✨</div>');
@@ -357,7 +362,7 @@ function openDetail(id, isGoal = false) {
       <p class="sub">${isGoal
         ? `Croisez des chats pour obtenir un chat ressemblant à au moins ${Math.round(GOAL_THRESHOLD * 100)}% à celui-ci.`
         : `Génération ${ind.gen}${ind.parents ? ` · enfant de ${ind.parents.map(esc).join(' × ')}` : ' · fondateur'}`}</p>
-      ${hatched ? `<p class="desc">${describe(p)}</p>` : '<p class="desc">Faites éclore cet œuf pour découvrir son génome… ou croisez-le à l\'aveugle !</p>'}
+      ${hatched ? `<p class="desc"><span class="temper big">${temperText(p)}</span> ${describe(p)}</p>` : '<p class="desc">Faites éclore cet œuf pour découvrir son génome… ou croisez-le à l\'aveugle !</p>'}
       ${hatched && ind.mutations?.length ? `<p class="muts">✨ Mutations : ${ind.mutations.map((m) => {
         const l = LOCI.find((x) => x.key === m.key);
         return l.type === 'disc' ? `${l.label} → ${l.alleles[m.to].label}` : `${l.label} ${m.to > m.from ? '↑' : '↓'}`;
@@ -467,7 +472,7 @@ function openStage(id, isGoal = false, fromDetail = false) {
   const p = express(ind.genome);
   stageReturn = fromDetail ? { id, isGoal } : null;
   $('#stage-name').textContent = isGoal ? '🎯 Chat cible' : hatched ? ind.name : 'Œuf mystère';
-  $('#stage-desc').textContent = hatched ? describe(p) : `Génération ${ind.gen}`;
+  $('#stage-desc').textContent = hatched ? `${temperText(p)} · ${describe(p)}` : `Génération ${ind.gen}`;
   const bar = $('#stage-zoom');
   bar.innerHTML = zoomButtons(hatched, false);
   bindZoomBar(bar, () => stageView);
@@ -578,6 +583,7 @@ darkQuery.addEventListener('change', applyTheme);
 applyTheme();
 
 renderAll();
+if (location.hash === '#debug') window.catlab = { vm, get stage() { return stageView; } };
 
 // ---------------------------------------------------------------------------
 // PWA : service worker (uniquement en production)

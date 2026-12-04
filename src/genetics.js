@@ -61,6 +61,21 @@ export const LOCI = [
       glow: { dom: 2, label: 'Luminescents', mutant: true },
     },
   },
+  {
+    // Caractère : s'exprime dans l'attitude du chat (paupières, pupilles,
+    // oreilles, queue, mouvements, bouche, petites bulles d'humeur).
+    key: 'temper', type: 'disc', label: 'Caractère',
+    alleles: {
+      playful:   { dom: 5,   label: 'Joueur',  emoji: '😸' },
+      prankster: { dom: 4.5, label: 'Farceur', emoji: '😼', mutant: true },
+      curious:   { dom: 4,   label: 'Curieux', emoji: '🧐' },
+      cuddly:    { dom: 3,   label: 'Câlin',   emoji: '😻' },
+      grumpy:    { dom: 2,   label: 'Grognon', emoji: '😾' },
+      sleepy:    { dom: 1,   label: 'Dormeur', emoji: '😴' },
+      fearful:   { dom: 0,   label: 'Peureux', emoji: '🙀' },
+    },
+  },
+  { key: 'energy',     type: 'cont', label: 'Énergie' },
   { key: 'hue',        type: 'cont', label: 'Teinte robe', circular: true, color: true },
   { key: 'sat',        type: 'cont', label: 'Saturation' },
   { key: 'light',      type: 'cont', label: 'Luminosité' },
@@ -136,6 +151,28 @@ function randomNaturalCont(key) {
     case 'white': return rand() < 0.55 ? range(0, 0.3) : range(0.3, 0.9);
     default: return range(0.15, 0.85);
   }
+}
+
+/**
+ * Complète un génome issu d'une ancienne sauvegarde (gènes ajoutés depuis).
+ * @returns {boolean} true si le génome a été modifié
+ */
+export function repairGenome(g) {
+  let changed = false;
+  for (const l of LOCI) {
+    const pair = g[l.key];
+    const valid = Array.isArray(pair) && pair.length === 2 &&
+      pair.every((v) => (l.type === 'disc' ? v in l.alleles : typeof v === 'number'));
+    if (valid) continue;
+    if (l.type === 'disc') {
+      const natural = Object.keys(l.alleles).filter((a) => !l.alleles[a].mutant);
+      g[l.key] = [pick(natural), pick(natural)];
+    } else {
+      g[l.key] = [randomNaturalCont(l.key), randomNaturalCont(l.key)];
+    }
+    changed = true;
+  }
+  return changed;
 }
 
 /** Gamète : un allèle tiré au hasard pour chaque locus (méiose). */
@@ -248,6 +285,10 @@ export function express(genome) {
     hair: v.hair,
     coat: v.coat,
     eyes: v.eyes,
+    temper: v.temper,
+    temperLabel: LOCUS.temper.alleles[v.temper].label,
+    temperEmoji: LOCUS.temper.alleles[v.temper].emoji,
+    energy: v.energy,
     base: hslToRgb(v.hue, sat, light),
     patternColor: hslToRgb(patHue, patSat, patLight),
     scale: 1.2 + v.scale * 3.5,
@@ -287,9 +328,14 @@ export function describe(ph) {
   return parts.join(' · ');
 }
 
+/** Caractère avec son émoji, ex. « 😸 Joueur ». */
+export function temperText(ph) {
+  return `${ph.temperEmoji} ${ph.temperLabel}`;
+}
+
 /** Traits remarquables (pour le carnet de découvertes). */
 export function traitsOf(ph) {
-  const t = [`pattern:${ph.pattern}`];
+  const t = [`pattern:${ph.pattern}`, `temper:${ph.temper}`];
   if (ph.dilute) t.push('dilute:d');
   t.push(`hair:${ph.hair}`, `coat:${ph.coat}`, `eyes:${ph.eyes}`);
   return t;
@@ -297,6 +343,7 @@ export function traitsOf(ph) {
 
 export const ALL_TRAITS = [
   ...Object.keys(LOCUS.pattern.alleles).map((a) => `pattern:${a}`),
+  ...Object.keys(LOCUS.temper.alleles).map((a) => `temper:${a}`),
   'dilute:d',
   ...Object.keys(LOCUS.hair.alleles).map((a) => `hair:${a}`),
   ...Object.keys(LOCUS.coat.alleles).map((a) => `coat:${a}`),
@@ -327,7 +374,8 @@ export function similarity(phA, phB) {
   score += (phA.coat === phB.coat ? 1 : 0) * 0.04;
   const sk = Object.keys(phA.shape);
   const shapeDiff = sk.reduce((s, k) => s + Math.abs(phA.shape[k] - phB.shape[k]), 0) / sk.length;
-  score += Math.max(0, 1 - shapeDiff * 3) * 0.2;
+  score += Math.max(0, 1 - shapeDiff * 3) * 0.15;
+  score += (phA.temper === phB.temper ? 1 : 0) * 0.05;
   return score;
 }
 
