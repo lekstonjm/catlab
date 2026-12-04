@@ -94,7 +94,10 @@ function buildFurGeometry(a) {
   for (const s of [-1, 1]) {
     parts.push(tag(sphere(headR * 0.55, 1, 0.82, 1, headX + headR * 0.3, headY - headR * 0.32, s * headR * 0.45), PART.head, 0.6));
   }
-  parts.push(tag(sphere(headR * 0.3, 0.8, 0.62, 1.2, headX + headR * 0.84, headY - headR * 0.3, 0, 20), PART.muzzle, 0.2));
+  for (const s of [-1, 1]) {
+    parts.push(tag(sphere(headR * 0.21, 0.85, 0.8, 1, headX + headR * 0.8, headY - headR * 0.3, s * headR * 0.15, 20), PART.muzzle, 0.18));
+  }
+  parts.push(tag(sphere(headR * 0.14, 0.9, 0.75, 1.1, headX + headR * 0.78, headY - headR * 0.45, 0, 16), PART.muzzle, 0.15));
 
   // Oreilles : cônes larges et arrondis, bien écartés
   for (const s of [-1, 1]) {
@@ -217,7 +220,7 @@ export function createCat(ph, seed = 0) {
   inst.instanceCount = layers + 1;
   inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 2);
 
-  const nosePos = new THREE.Vector3(a.headX + a.headR * 1.1, a.headY - a.headR * 0.17, 0);
+  const nosePos = new THREE.Vector3(a.headX + a.headR * 0.99 + ph.furLength * 0.15, a.headY - a.headR * 0.16, 0);
   const neck = new THREE.Vector3(a.L * 0.36, a.bodyY + 0.12, 0);
   const headMat = new THREE.Matrix4();
 
@@ -235,7 +238,7 @@ export function createCat(ph, seed = 0) {
     uAnat2: { value: new THREE.Vector4(a.headR, a.L, a.legLen, 0) },
     uFurLen: { value: ph.furLength },
     uCurl: { value: ph.curl },
-    uDensity: { value: ph.furLength > 0.05 ? 110 : 170 },
+    uDensity: { value: ph.furLength > 0.05 ? 75 : 120 },
     uSheen: { value: ph.sheen },
     uIrid: { value: ph.iridescence },
     uTailPivot: { value: tailPivot },
@@ -253,7 +256,8 @@ export function createCat(ph, seed = 0) {
     uBlush: { value: temper.blush },
     uHighlight: { value: 0 },
   };
-  const furMat = new THREE.ShaderMaterial({ vertexShader: furVertex, fragmentShader: furFragment, uniforms, side: THREE.DoubleSide });
+  // alphaToCoverage : bords des brins anticrénelés par le MSAA, sans tri de transparence
+  const furMat = new THREE.ShaderMaterial({ vertexShader: furVertex, fragmentShader: furFragment, uniforms, side: THREE.DoubleSide, alphaToCoverage: true });
   const fur = new THREE.Mesh(inst, furMat);
   fur.frustumCulled = false;
 
@@ -288,21 +292,61 @@ export function createCat(ph, seed = 0) {
     const m = new THREE.Mesh(eyeGeo, new THREE.ShaderMaterial({ vertexShader: eyeVertex, fragmentShader: eyeFragment, uniforms: u }));
     const dir = new THREE.Vector3(1, 0.06, s * 0.42).normalize();
     m.position.set(a.headX, a.headY + a.headR * 0.02, 0).addScaledVector(dir, a.headR * 0.97 + ph.furLength * 0.3);
-    m.scale.set(1, 1, 0.55);
+    m.scale.set(1, 1.05, 0.5);
     m.lookAt(m.position.clone().add(dir));
     head.add(m);
     eyes.push(m);
   });
 
   // Petite truffe
-  const noseGeo = new THREE.SphereGeometry(a.headR * 0.06, 12, 8);
-  noseGeo.scale(0.7, 0.6, 1.25);
+  // Truffe en triangle arrondi (pointe vers le bas)
+  const noseGeo = new THREE.ConeGeometry(a.headR * 0.085, a.headR * 0.07, 3, 1);
+  noseGeo.rotateX(Math.PI);            // pointe vers le bas
+  noseGeo.rotateY(Math.PI / 6);
+  noseGeo.rotateZ(-Math.PI / 2 + 0.35); // face vers l'avant
+  noseGeo.scale(0.8, 0.75, 1.15);
+  noseGeo.computeVertexNormals();
   const nose = new THREE.Mesh(noseGeo, new THREE.ShaderMaterial({
     vertexShader: simpleVertex, fragmentShader: simpleFragment,
     uniforms: { uColor: { value: new THREE.Color(ph.pattern === 'galaxy' ? 0x221133 : 0xf08f9c) } },
   }));
   nose.position.copy(nosePos);
   head.add(nose);
+
+  // Moustaches : fines courbes effilées, trois de chaque côté
+  const whiskerParts = [];
+  for (const sd of [-1, 1]) {
+    for (let k = 0; k < 3; k++) {
+      const start = new THREE.Vector3(a.headX + a.headR * 0.86, a.headY - a.headR * (0.24 + k * 0.06), sd * a.headR * 0.24);
+      const dir = new THREE.Vector3(0.25, 0.12 - k * 0.14, sd).normalize();
+      const len = a.headR * (1.05 - Math.abs(k - 1) * 0.12) + ph.furLength;
+      const end = start.clone().addScaledVector(dir, len);
+      const mid = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0.02, 0.04, 0));
+      end.y -= len * 0.12; // retombent un peu
+      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+      const g = new THREE.TubeGeometry(curve, 10, a.headR * 0.008, 4, false);
+      // effilées vers la pointe
+      const pos = g.attributes.position;
+      const v3 = new THREE.Vector3();
+      for (let i = 0; i <= 10; i++) {
+        const c = curve.getPointAt(i / 10);
+        for (let j = 0; j <= 4; j++) {
+          const idx = i * 5 + j;
+          v3.fromBufferAttribute(pos, idx).sub(c).multiplyScalar(1 - i / 12).add(c);
+          pos.setXYZ(idx, v3.x, v3.y, v3.z);
+        }
+      }
+      whiskerParts.push(g);
+    }
+  }
+  const whiskerGeo = mergeGeometries(whiskerParts);
+  whiskerParts.forEach((g) => g.dispose());
+  const whiskerLum = 0.299 * ph.base[0] + 0.587 * ph.base[1] + 0.114 * ph.base[2];
+  const whiskers = new THREE.Mesh(whiskerGeo, new THREE.ShaderMaterial({
+    vertexShader: simpleVertex, fragmentShader: simpleFragment,
+    uniforms: { uColor: { value: new THREE.Color(whiskerLum > 0.82 ? 0xb8aab8 : 0xfbf7f2) } },
+  }));
+  head.add(whiskers);
 
   // Bulle d'humeur
   const emote = new THREE.Sprite(new THREE.SpriteMaterial({ map: emoteTexture(...temper.emote), transparent: true, depthWrite: false }));
@@ -405,6 +449,7 @@ export function createCat(ph, seed = 0) {
       inst.dispose(); geometry.dispose(); furMat.dispose();
       eyeGeo.dispose(); eyes.forEach((m) => m.material.dispose());
       noseGeo.dispose(); nose.material.dispose();
+      whiskerGeo.dispose(); whiskers.material.dispose();
       emote.material.dispose();
       shadow.geometry.dispose(); shadow.material.dispose();
     },

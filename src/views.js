@@ -68,6 +68,35 @@ export class ViewManager {
   }
 }
 
+/**
+ * Passe finale : remet l'alpha du canvas à 1 partout où quelque chose d'opaque
+ * a été dessiné (test de profondeur GREATER sur un quad au fond de la scène).
+ * Nécessaire car la fourrure utilise alphaToCoverage : sans cela, l'alpha
+ * partiel des brins rendrait le chat translucide sur le fond de la page.
+ * Les échantillons MSAA en bord de silhouette restent partiels -> bords lisses.
+ */
+function makeAlphaFix() {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.9999, 1.0); }',
+      fragmentShader: 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); }',
+      depthWrite: false,
+      depthFunc: THREE.GreaterDepth,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.ZeroFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.ZeroFactor,
+    }),
+  );
+  m.frustumCulled = false;
+  m.renderOrder = 1e6;
+  return m;
+}
+const alphaFix = makeAlphaFix();
+
 const easeOutBack = (x) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
 
 class CatView {
@@ -85,12 +114,18 @@ class CatView {
     this.seed = seed;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-    this.yaw = -0.6 + (seed % 7) * 0.05;
+    // Vue de trois-quarts face (le chat regarde vers +x) ; il se balance
+    // doucement autour de cet angle pour qu'on voie toujours son visage.
+    this.baseYaw = -Math.PI / 2 + 0.55 + ((seed % 7) - 3) * 0.04;
+    this.yaw = this.baseYaw;
+    this.swayPhase = (seed % 13) * 0.7;
     this.autoRotate = true;
     this.highlight = 0;
     this.targetHighlight = 0;
     this.hatch = null; // { start, onDone }
     this.catPop = 1;
+    this.alphaFix = alphaFix.clone();
+    this.scene.add(this.alphaFix);
 
     if (egg) {
       this.egg = createEgg(phenotype, seed);
@@ -117,7 +152,7 @@ class CatView {
   /** Zoom (1 = cadrage par défaut). Uniquement dans la vue détaillée. */
   setZoom(z) { this.targetZoom = THREE.MathUtils.clamp(z, 0.8, 5); }
   zoomBy(f) { this.setZoom(this.targetZoom * f); }
-  resetView() { this.setZoom(1); this.pitch = 0.28; this.focusHead = false; this.autoRotate = true; }
+  resetView() { this.setZoom(1); this.pitch = 0.28; this.focusHead = false; this.autoRotate = true; this.baseYaw = -Math.PI / 2 + 0.55; }
 
   bindDrag() {
     // Pointeurs actifs (2 doigts = pincement pour zoomer)
@@ -154,6 +189,7 @@ class CatView {
       if (pts.size === 1) { const [p] = [...pts.values()]; startX = p.x; startY = p.y; startYaw = this.yaw; startPitch = this.pitch; }
       if (pts.size === 0 && this.moved) {
         clearTimeout(this.rotTimer);
+        this.baseYaw = this.yaw; // le balancement reprend autour de l'angle choisi
         this.rotTimer = setTimeout(() => { this.autoRotate = true; }, interactive ? 6000 : 2500);
       }
     };
@@ -170,7 +206,10 @@ class CatView {
 
   update(t, aspect) {
     const dt = 1 / 60;
-    if (this.autoRotate) this.yaw += dt * 0.25;
+    if (this.autoRotate) {
+      const target = this.baseYaw + Math.sin(t * 0.35 + this.swayPhase) * 0.5;
+      this.yaw += (target - this.yaw) * 0.04;
+    }
     this.highlight += (this.targetHighlight - this.highlight) * 0.15;
 
     let obj = this.cat || this.egg;

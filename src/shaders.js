@@ -171,6 +171,7 @@ uniform vec3 uEarBase;     // base des oreilles (z absolu)
 uniform mat4 uHeadMat;     // mouvement de la tête (inclinaison, hochement)
 
 varying vec3 vRest;
+varying vec3 vRestN;
 varying vec3 vNormal;
 varying vec3 vView;
 varying float vLayer;
@@ -184,8 +185,12 @@ void main() {
   vec3 p = position;
   vec3 n = normal;
   vRest = position;
+  vRestN = normal;
   vLayer = aLayer;
   vPart = aPart;
+  float furMul = aFur;
+  // Intérieur des oreilles : face avant, presque sans poils
+  if (aPart > 1.5 && aPart < 2.5) furMul *= mix(1.0, 0.25, smoothstep(0.0, 0.5, normal.x));
 
   // Respiration
   if (aPart < 0.5) {
@@ -218,7 +223,7 @@ void main() {
   }
 
   // Extrusion de la couche de fourrure
-  float len = uFurLen * aFur;
+  float len = uFurLen * furMul;
   vec3 gravity = vec3(-0.35, -0.8, 0.0) * aLayer * aLayer * len * 0.8;
   vec3 curl = uCurl * vec3(sin(position.y * 60.0), cos(position.z * 60.0), sin(position.x * 60.0)) * aLayer * len * 0.6;
   p += n * aLayer * len + gravity + curl;
@@ -242,6 +247,7 @@ uniform float uMouthShape;
 uniform float uBlush;
 
 varying vec3 vRest;
+varying vec3 vRestN;
 varying vec3 vNormal;
 varying vec3 vView;
 varying float vLayer;
@@ -250,16 +256,39 @@ varying float vPart;
 ${NOISE}
 ${COAT}
 
+// Brin le plus proche : racines réparties aléatoirement (une par cellule),
+// recherche sur 2x2x2 cellules, distance mesurée dans le plan tangent pour
+// des brins bien ronds. Renvoie (distance, hauteur aléatoire du brin).
+vec2 strand(vec3 p, vec3 nrm) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 o = step(0.5, f) - 1.0;
+  float best = 9.0, id = 0.0;
+  for (int z = 0; z < 2; z++)
+  for (int y = 0; y < 2; y++)
+  for (int x = 0; x < 2; x++) {
+    vec3 g = o + vec3(float(x), float(y), float(z));
+    vec3 h = hash33(i + g);
+    vec3 r = g + 0.15 + h * 0.7 - f;
+    r -= nrm * dot(r, nrm);
+    float d = dot(r, r);
+    if (d < best) { best = d; id = h.y; }
+  }
+  return vec2(sqrt(best), id);
+}
+
 void main() {
-  // Brins de poils : chaque cellule 3D a une hauteur aléatoire
+  float alpha = 1.0;
+  vec3 nRest = normalize(vRestN);
   if (vLayer > 0.0) {
-    vec3 cellP = vRest * uDensity;
-    vec3 c = floor(cellP);
-    vec3 f = fract(cellP) - 0.5;
-    float h = hash13(c);
-    float r = length(f);
-    float thick = mix(0.75, 0.15, vLayer / max(h, 0.001));
-    if (h < vLayer || r > thick) discard;
+    vec2 st = strand(vRest * uDensity, nRest);
+    float height = 0.45 + 0.55 * st.y;            // brins de longueurs variées
+    if (vLayer > height) discard;
+    float k = vLayer / height;
+    float radius = 0.5 * pow(1.0 - k, 0.65) + 0.04; // brin effilé
+    float aa = fwidth(st.x) * 1.2 + 0.001;
+    alpha = 1.0 - smoothstep(radius - aa, radius + aa, st.x);
+    if (alpha < 0.02) discard;
   }
 
   float emissive;
@@ -269,14 +298,14 @@ void main() {
   if (uBlush > 0.0) {
     vec3 cheek = vec3(uMouth.x - uAnat2.x * 0.3, uMouth.y + uAnat2.x * 0.1, uAnat2.x * 0.55);
     vec3 d = vRest - vec3(cheek.xy, sign(vRest.z) * cheek.z);
-    float b = 1.0 - smoothstep(uAnat2.x * 0.1, uAnat2.x * 0.24, length(d * vec3(1.6, 1.4, 1.0)));
-    col = mix(col, vec3(1.0, 0.55, 0.62), b * uBlush * 0.55);
+    float b = 1.0 - smoothstep(uAnat2.x * 0.1, uAnat2.x * 0.26, length(d * vec3(1.6, 1.4, 1.0)));
+    col = mix(col, vec3(1.0, 0.55, 0.62), b * uBlush * 0.5);
   }
   // Bouche : « ω » (content), arc inversé (grognon) ou petit « o » (peureux)
   {
     vec3 d = vRest - uMouth;
-    float r = uAnat2.x * 0.085;
-    float w = uAnat2.x * 0.018;
+    float r = uAnat2.x * 0.075;
+    float w = uAnat2.x * 0.016;
     float front = step(-uAnat2.x * 0.2, d.x);
     float line = 0.0;
     if (uMouthShape < 0.5) {
@@ -292,44 +321,56 @@ void main() {
       float dist = length(vec2((d.y + r * 0.9) * 0.8, d.z));
       line = 1.0 - smoothstep(w * 0.5, w, abs(dist - r * 0.7));
     }
-    // philtrum : petit trait entre la truffe et la bouche
-    line = max(line, (1.0 - smoothstep(w * 0.5, w, abs(d.z))) * step(0.0, d.y) * step(d.y, r * 1.2));
-    col = mix(col, vec3(0.16, 0.08, 0.1), line * front);
+    line = max(line, (1.0 - smoothstep(w * 0.5, w, abs(d.z))) * step(0.0, d.y) * step(d.y, r * 1.1));
+    col = mix(col, vec3(0.2, 0.1, 0.12), line * front * (1.0 - smoothstep(0.35, 0.8, vLayer)));
   }
-
   // Intérieur rose des oreilles
   if (vPart > 1.5 && vPart < 2.5) {
-    col = mix(col, vec3(0.93, 0.66, 0.66), 0.25);
+    float inner = smoothstep(0.05, 0.45, nRest.x);
+    col = mix(col, vec3(1.0, 0.72, 0.76), inner * 0.8);
   }
+
+  // Pointes de poils légèrement éclaircies, racines plus sombres
+  col *= mix(0.92, 1.06, vLayer);
 
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(vView);
-  vec3 L = normalize(vec3(0.45, 0.85, 0.55));
-  vec3 L2 = normalize(vec3(-0.7, 0.2, -0.4));
+  vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  vec3 L = normalize(vec3(0.5, 0.8, 0.55));
 
-  float wrapD = max(dot(n, L) * 0.6 + 0.4, 0.0);
-  float back = max(dot(n, L2), 0.0) * 0.25;
-  float ao = mix(0.45, 1.0, pow(vLayer, 0.7));         // ombrage à la racine
-  float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
+  // Éclairage doux « peluche » : diffus enveloppant, ombres colorées
+  float wrap = clamp((dot(n, L) + 0.6) / 1.6, 0.0, 1.0);
+  wrap = smoothstep(0.0, 1.0, wrap);
+  vec3 shadowTint = mix(vec3(0.62, 0.58, 0.78), col * 1.3 + 0.1, 0.45);
+  vec3 lit = mix(col * shadowTint * 0.85, col * 1.12, wrap);
+
+  // Lumière du ciel par-dessus, rebond chaud par-dessous
+  float sky = dot(n, upV) * 0.5 + 0.5;
+  lit *= mix(vec3(0.82, 0.78, 0.8), vec3(1.04, 1.03, 1.06), sky);
+
+  // Occlusion à la racine des poils
+  lit *= mix(0.5, 1.0, pow(vLayer, 0.55));
+
+  // Liseré lumineux sur la silhouette (duvet)
+  float fres = 1.0 - max(dot(n, v), 0.0);
+  float rim = pow(fres, 2.6) * (0.3 + 0.7 * vLayer);
+  lit += mix(col, vec3(1.0, 0.96, 0.92), 0.55) * rim * 0.5;
+
+  // Brillance sur les pointes (robe satinée)
   vec3 h = normalize(L + v);
-  float spec = pow(max(dot(n, h), 0.0), mix(12.0, 60.0, uSheen)) * uSheen * 0.45 * vLayer;
-
-  vec3 lit = col * (0.28 + wrapD * 0.85 + back) * ao;
-  lit += vec3(1.0, 0.97, 0.92) * spec;
-  lit += col * rim * 0.35 * (0.4 + vLayer);
+  lit += vec3(1.0, 0.97, 0.92) * pow(max(dot(n, h), 0.0), mix(14.0, 50.0, uSheen)) * uSheen * 0.35 * vLayer;
 
   // Reflet irisé (allèle mutant)
   if (uIrid > 0.0) {
-    float fres = 1.0 - max(dot(n, v), 0.0);
     vec3 film = 0.5 + 0.5 * cos(6.2831 * (fres * 1.6 + vRest.x * 0.8 + vec3(0.0, 0.33, 0.67)));
     lit = mix(lit, lit * 0.5 + film * 0.6, uIrid * (0.25 + fres * 0.5) * vLayer);
   }
 
   lit += col * emissive * 0.9;
-  lit += vec3(1.0, 0.85, 0.3) * uHighlight * rim * 0.6;
+  lit += vec3(1.0, 0.85, 0.3) * uHighlight * rim * 0.8;
 
-  gl_FragColor = vec4(lit, 1.0);
+  gl_FragColor = vec4(lit, alpha);
 }
 `;
 
@@ -384,7 +425,9 @@ void main() {
   vec3 col = mix(uIris * 0.5, uIris * 1.35 + 0.08, smoothstep(0.5, -0.8, p.y));
   float ang = atan(p.y, p.x);
   col *= 0.9 + 0.12 * sin(ang * 18.0) * smoothstep(0.2, 0.7, d);
-  col = mix(col, uIris * 0.25, smoothstep(0.78, 0.95, d));
+  col = mix(col, uIris * 0.25, smoothstep(0.72, 0.86, d));
+  // contour sombre autour de l'œil, comme chez les vrais chats
+  col = mix(col, vec3(0.08, 0.05, 0.07), smoothstep(0.86, 0.92, d));
 
   // Pupille ovale (dilatée = peur / jeu, fente = mauvaise humeur)
   float pw = uPupil * (1.0 + 0.06 * sin(uTime * 0.9));
