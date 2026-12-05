@@ -19,15 +19,29 @@
 export const LOCI = [
   {
     key: 'pattern', type: 'disc', label: 'Motif',
+    // freq : fréquence relative dans la population de départ
     alleles: {
+      ticked:  { dom: 7, label: 'Tiqueté', freq: 0.6 },
       tabby:   { dom: 6, label: 'Tigré' },
+      classic: { dom: 5.5, label: 'Tigré classique' },
       spots:   { dom: 5, label: 'Tacheté' },
       rosette: { dom: 4, label: 'Rosettes' },
+      rainbow: { dom: 3.8, label: 'Arc-en-ciel', mutant: true },
       galaxy:  { dom: 3.5, label: 'Galaxie', mutant: true },
+      hearts:  { dom: 3.2, label: 'Cœurs', mutant: true },
       marble:  { dom: 3, label: 'Marbré' },
+      tortie:  { dom: 2.5, label: 'Écaille de tortue' },
       calico:  { dom: 2, label: 'Calico' },
       point:   { dom: 1, label: 'Colourpoint' },
       solid:   { dom: 0, label: 'Uni' },
+    },
+  },
+  {
+    // Gène inhibiteur de pigment : sous-poil blanc argenté (silver, smoke)
+    key: 'silver', type: 'disc', label: 'Argent',
+    alleles: {
+      I: { dom: 1, label: 'Argenté', freq: 0.25 },
+      i: { dom: 0, label: 'Non argenté' },
     },
   },
   {
@@ -81,6 +95,9 @@ export const LOCI = [
   { key: 'light',      type: 'cont', label: 'Luminosité' },
   { key: 'hue2',       type: 'cont', label: 'Décalage teinte motif' },
   { key: 'light2',     type: 'cont', label: 'Luminosité motif' },
+  { key: 'hue3',       type: 'cont', label: 'Teinte 3e couleur', circular: true, color: true },
+  { key: 'shade',      type: 'cont', label: 'Dégradé dos/ventre' },
+  { key: 'mosaic',     type: 'cont', label: 'Mélange des motifs' },
   { key: 'scale',      type: 'cont', label: 'Échelle motif' },
   { key: 'contrast',   type: 'cont', label: 'Contraste motif' },
   { key: 'warp',       type: 'cont', label: 'Ondulation motif' },
@@ -128,14 +145,42 @@ const range = (a, b) => a + (b - a) * rand();
 export function randomGenome() {
   const g = {};
   for (const l of LOCI) {
-    if (l.type === 'disc') {
-      const natural = Object.keys(l.alleles).filter((a) => !l.alleles[a].mutant);
-      g[l.key] = [pick(natural), pick(natural)];
-    } else {
-      g[l.key] = [randomNaturalCont(l.key), randomNaturalCont(l.key)];
-    }
+    g[l.key] = l.type === 'disc'
+      ? [randomNaturalAllele(l), randomNaturalAllele(l)]
+      : [randomNaturalCont(l.key), randomNaturalCont(l.key)];
+  }
+  // Couleur de robe : chaque allèle vient d'une vraie couleur de chat
+  for (let i = 0; i < 2; i++) {
+    const [h, sa, li] = NATURAL_COLORS[Math.floor(rand() * NATURAL_COLORS.length)];
+    g.hue[i] = wrap01(h + (rand() - 0.5) * 0.03);
+    g.sat[i] = clamp01(sa + (rand() - 0.5) * 0.12);
+    g.light[i] = clamp01((li - 0.06) / 0.84 + (rand() - 0.5) * 0.08);
   }
   return g;
+}
+
+/** Couleurs de chats réelles : [teinte, saturation, luminosité]. */
+const NATURAL_COLORS = [
+  [0.07, 0.8, 0.55],  // roux
+  [0.09, 0.55, 0.8],  // crème
+  [0.05, 0.12, 0.1],  // noir
+  [0.6, 0.12, 0.5],   // bleu (gris)
+  [0.05, 0.45, 0.27], // chocolat
+  [0.06, 0.55, 0.42], // cannelle
+  [0.82, 0.1, 0.7],   // lilas
+  [0.08, 0.35, 0.68], // fauve
+  [0.08, 0.5, 0.4],   // brun tabby
+  [0.1, 0.15, 0.92],  // blanc cassé
+  [0.04, 0.6, 0.35],  // acajou
+  [0.12, 0.6, 0.7],   // doré
+];
+
+function randomNaturalAllele(l) {
+  const natural = Object.keys(l.alleles).filter((a) => !l.alleles[a].mutant);
+  const total = natural.reduce((t, a) => t + (l.alleles[a].freq ?? 1), 0);
+  let r = rand() * total;
+  for (const a of natural) { r -= l.alleles[a].freq ?? 1; if (r <= 0) return a; }
+  return natural[natural.length - 1];
 }
 
 function randomNaturalCont(key) {
@@ -145,8 +190,10 @@ function randomNaturalCont(key) {
     case 'hue': return range(0.02, 0.12);
     case 'sat': return rand() < 0.3 ? range(0.0, 0.12) : range(0.15, 0.75);
     case 'light': return range(0.12, 0.85);
-    case 'hue2': return range(0.4, 0.6);
-    case 'light2': return range(0.15, 0.6);
+    case 'hue2': return range(0.3, 0.7);
+    case 'light2': return range(0.08, 0.65);
+    case 'hue3': return range(0.02, 0.14);
+    case 'mosaic': return range(0, 1);
     case 'eyeHue': return rand() < 0.8 ? range(0.1, 0.35) : range(0.53, 0.62);
     case 'white': return rand() < 0.55 ? range(0, 0.3) : range(0.3, 0.9);
     default: return range(0.15, 0.85);
@@ -164,12 +211,9 @@ export function repairGenome(g) {
     const valid = Array.isArray(pair) && pair.length === 2 &&
       pair.every((v) => (l.type === 'disc' ? v in l.alleles : typeof v === 'number'));
     if (valid) continue;
-    if (l.type === 'disc') {
-      const natural = Object.keys(l.alleles).filter((a) => !l.alleles[a].mutant);
-      g[l.key] = [pick(natural), pick(natural)];
-    } else {
-      g[l.key] = [randomNaturalCont(l.key), randomNaturalCont(l.key)];
-    }
+    g[l.key] = l.type === 'disc'
+      ? [randomNaturalAllele(l), randomNaturalAllele(l)]
+      : [randomNaturalCont(l.key), randomNaturalCont(l.key)];
     changed = true;
   }
   return changed;
@@ -266,7 +310,8 @@ export function express(genome) {
   let sat = v.sat;
   if (dilute) { light = light * 0.5 + 0.42; sat *= 0.55; }
 
-  const patHue = v.pattern === 'galaxy' ? v.hue2 : wrap01(v.hue + (v.hue2 - 0.5) * 0.35);
+  const fantasy = ['galaxy', 'rainbow'].includes(v.pattern);
+  const patHue = fantasy ? v.hue2 : wrap01(v.hue + (v.hue2 - 0.5) * 0.5);
   let patLight = light * (0.15 + v.light2 * 0.75);
   let patSat = Math.min(1, sat * 1.1 + 0.05);
   if (dilute) patLight = patLight * 0.7 + 0.12;
@@ -278,9 +323,27 @@ export function express(genome) {
   const wool = v.hair === 'W';
   const furLength = (hairLong ? 0.06 + v.fluff * 0.07 : wool ? 0.05 + v.fluff * 0.03 : 0.014 + v.fluff * 0.018);
 
+  // Motif secondaire : un chat hétérozygote peut mêler ses deux motifs
+  // (dominance incomplète, d'intensité réglée par le gène « mosaic »).
+  const [pa, pb] = genome.pattern;
+  const pattern2 = pa === v.pattern ? pb : pa;
+  const mix = pattern2 !== v.pattern ? Math.max(0, (v.mosaic - 0.35) / 0.65) * 0.85 : 0;
+  const silver = v.silver === 'I';
+  let base = hslToRgb(v.hue, sat, light);
+  // Argenté : le fond de la robe devient blanc argenté (sauf robe unie = smoke)
+  if (silver && v.pattern !== 'solid') base = base.map((c, i) => c * 0.3 + [0.86, 0.87, 0.9][i] * 0.7);
+  const third = hslToRgb(v.hue3, Math.min(1, sat + 0.35), Math.min(0.75, light * 0.8 + 0.2));
+
   return {
     pattern: v.pattern,
-    patternLabel: LOCUS.pattern.alleles[v.pattern].label,
+    pattern2,
+    patternMix: mix,
+    patternLabel: mix > 0.2
+      ? `${LOCUS.pattern.alleles[v.pattern].label} / ${LOCUS.pattern.alleles[pattern2].label}`
+      : LOCUS.pattern.alleles[v.pattern].label,
+    silver,
+    shade: v.shade,
+    thirdColor: third,
     dilute,
     hair: v.hair,
     coat: v.coat,
@@ -289,7 +352,7 @@ export function express(genome) {
     temperLabel: LOCUS.temper.alleles[v.temper].label,
     temperEmoji: LOCUS.temper.alleles[v.temper].emoji,
     energy: v.energy,
-    base: hslToRgb(v.hue, sat, light),
+    base,
     patternColor: hslToRgb(patHue, patSat, patLight),
     scale: 1.2 + v.scale * 3.5,
     contrast: 0.6 + v.contrast * 0.4,
@@ -317,6 +380,7 @@ export function express(genome) {
 /** Résumé textuel court d'un phénotype. */
 export function describe(ph) {
   const parts = [ph.patternLabel];
+  if (ph.silver) parts.push(ph.pattern === 'solid' ? 'smoke' : 'argenté');
   if (ph.dilute) parts.push('pastel');
   if (ph.hair === 'L') parts.push('poil long');
   if (ph.hair === 'W') parts.push('laineux');
@@ -337,6 +401,7 @@ export function temperText(ph) {
 export function traitsOf(ph) {
   const t = [`pattern:${ph.pattern}`, `temper:${ph.temper}`];
   if (ph.dilute) t.push('dilute:d');
+  if (ph.silver) t.push('silver:I');
   t.push(`hair:${ph.hair}`, `coat:${ph.coat}`, `eyes:${ph.eyes}`);
   return t;
 }
@@ -345,6 +410,7 @@ export const ALL_TRAITS = [
   ...Object.keys(LOCUS.pattern.alleles).map((a) => `pattern:${a}`),
   ...Object.keys(LOCUS.temper.alleles).map((a) => `temper:${a}`),
   'dilute:d',
+  'silver:I',
   ...Object.keys(LOCUS.hair.alleles).map((a) => `hair:${a}`),
   ...Object.keys(LOCUS.coat.alleles).map((a) => `coat:${a}`),
   ...Object.keys(LOCUS.eyes.alleles).filter((a) => a !== 'N').map((a) => `eyes:${a}`),

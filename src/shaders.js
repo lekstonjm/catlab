@@ -57,94 +57,184 @@ vec2 voronoi(vec3 p) {
 export const COAT = /* glsl */ `
 uniform vec3 uBase;
 uniform vec3 uPat;
+uniform vec3 uThird;    // 3e couleur (écaille, rosettes, calico)
 uniform float uPattern;
+uniform float uPattern2; // motif secondaire (allèle récessif)
+uniform float uMix;      // part du motif secondaire (0 = aucun)
 uniform float uScale;
 uniform float uContrast;
 uniform float uWarp;
 uniform float uWhite;
+uniform float uSilver;
+uniform float uShade;
 uniform float uSeed;
 uniform vec4 uAnat;   // headX, headY, bodyY, tailX
 uniform vec4 uAnat2;  // headR, bodyLen, legLen, earTopY
 
-// Couleur du pelage au point p (espace local du chat).
-vec3 coatColor(vec3 p, out float emissive) {
+float dot2(vec2 v) { return dot(v, v); }
+// Distance signée à un cœur (pointe en bas, hauteur ~1)
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.0) return sqrt(dot2(p - vec2(0.25, 0.75))) - sqrt(2.0) / 4.0;
+  return sqrt(min(dot2(p - vec2(0.0, 1.0)), dot2(p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+vec3 hsv2rgb(vec3 c) {
+  vec3 k = clamp(abs(mod(c.x * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  return c.z * mix(vec3(1.0), k, c.y);
+}
+// Point de Voronoï le plus proche : renvoie le vecteur vers ce point
+vec3 nearestCell(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  float best = 9.0; vec3 res = vec3(0.0);
+  for (int z = -1; z <= 1; z++)
+  for (int y = -1; y <= 1; y++)
+  for (int x = -1; x <= 1; x++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 r = g + hash33(i + g) - f;
+    float d = dot(r, r);
+    if (d < best) { best = d; res = r; }
+  }
+  return res;
+}
+
+// Couleur d'un motif donné au point p (espace local du chat).
+// n : normale au repos, layer : hauteur dans la fourrure (0 racine, 1 pointe)
+vec3 patternColor(int pat, vec3 p, vec3 n, float layer, out float emissive) {
   emissive = 0.0;
   vec3 q = p * uScale + uSeed;
   float w = fbm(q * 0.7);
   vec3 col = uBase;
-  int pat = int(uPattern + 0.5);
 
   if (pat == 1) {
-    // Tigré : rayures transversales déformées par du bruit + raie dorsale
+    // Tigré (mackerel) : rayures transversales + raie dorsale
     float stripeCoord = p.x * uScale * 2.2 + abs(p.z) * 0.8 + p.y * 1.4 + w * uWarp * 5.0;
-    float s = sin(stripeCoord * 3.14159);
-    float m = smoothstep(0.3, 0.7, s);
+    float m = smoothstep(0.3, 0.7, sin(stripeCoord * 3.14159));
     float dorsal = smoothstep(0.08, 0.0, abs(p.z)) * smoothstep(uAnat.z, uAnat.z + 0.2, p.y);
     col = mix(uBase, uPat, clamp(m + dorsal * 0.6, 0.0, 1.0) * uContrast);
   } else if (pat == 2) {
-    // Tacheté : cellules de Voronoï
+    // Tacheté
     vec2 v = voronoi(q * 1.6 + w * uWarp * 2.0);
-    float m = 1.0 - smoothstep(0.22, 0.32, v.x);
-    col = mix(uBase, uPat, m * uContrast);
+    col = mix(uBase, uPat, (1.0 - smoothstep(0.22, 0.32, v.x)) * uContrast);
   } else if (pat == 3) {
-    // Rosettes : anneaux sombres autour d'un centre plus chaud
+    // Rosettes : anneaux sombres autour d'un centre de 3e couleur
     vec2 v = voronoi(q * 1.3 + w * uWarp * 1.5);
     float edge = v.y - v.x;
     float ring = smoothstep(0.32, 0.42, v.x) * (1.0 - smoothstep(0.05, 0.12, edge));
     float inner = 1.0 - smoothstep(0.3, 0.4, v.x);
-    vec3 warm = mix(uBase, uPat, 0.35) * vec3(1.08, 0.98, 0.9);
-    col = mix(uBase, warm, inner * 0.7 * uContrast);
+    col = mix(uBase, mix(uBase, uThird, 0.55), inner * 0.8 * uContrast);
     float spot = 1.0 - smoothstep(0.1, 0.18, edge);
     col = mix(col, uPat, max(ring, spot * 0.9) * uContrast);
   } else if (pat == 4) {
-    // Marbré : lignes de niveau d'un bruit fractal
-    float n = fbm(q * 0.6 + vec3(w * uWarp * 2.0));
-    float m = abs(sin(n * (8.0 + uWarp * 6.0)));
-    m = 1.0 - smoothstep(0.25, 0.55, m);
+    // Marbré
+    float nn = fbm(q * 0.6 + vec3(w * uWarp * 2.0));
+    float m = 1.0 - smoothstep(0.25, 0.55, abs(sin(nn * (8.0 + uWarp * 6.0))));
     col = mix(uBase, uPat, m * uContrast);
   } else if (pat == 5) {
     // Calico : plages blanches, couleur de base et couleur du motif
-    float a = fbm(q * 0.45 + 3.0);
-    float b = fbm(q * 0.45 + 41.0);
+    float a = fbm(q * 0.45 + 3.0), b = fbm(q * 0.45 + 41.0);
     col = vec3(0.95, 0.93, 0.9);
     col = mix(col, uBase, smoothstep(0.47, 0.52, a));
     col = mix(col, uPat, smoothstep(0.5, 0.55, b) * uContrast);
+    col = mix(col, uThird, smoothstep(0.6, 0.64, fbm(q * 0.6 + 17.0)) * 0.7);
   } else if (pat == 6) {
-    // Colourpoint : extrémités (face, oreilles, pattes, queue) plus foncées
+    // Colourpoint : extrémités plus foncées
     float face = smoothstep(uAnat.x, uAnat.x + uAnat2.x * 0.9, p.x);
     float ears = smoothstep(uAnat.y + uAnat2.x * 0.5, uAnat.y + uAnat2.x * 0.9, p.y);
     float legs = smoothstep(uAnat2.z * 0.75, uAnat2.z * 0.25, p.y);
     float tail = smoothstep(uAnat.w + 0.05, uAnat.w - 0.25, p.x);
     float m = clamp(max(max(face, ears), max(legs, tail)) + (w - 0.5) * 0.4, 0.0, 1.0);
-    vec3 pale = mix(uBase, vec3(0.96, 0.93, 0.86), 0.55);
-    col = mix(pale, uPat, m * uContrast);
+    col = mix(mix(uBase, vec3(0.96, 0.93, 0.86), 0.55), uPat, m * uContrast);
   } else if (pat == 7) {
-    // Galaxie (allèle mutant) : nébuleuse sombre et étoiles émissives
-    float n = fbm(q * 0.5 + w * uWarp * 3.0);
-    vec3 night = uBase * 0.18 + vec3(0.01, 0.01, 0.04);
-    col = mix(night, uPat * 0.8, smoothstep(0.35, 0.75, n) * uContrast);
+    // Galaxie (mutant) : nébuleuse et étoiles émissives
+    float nn = fbm(q * 0.5 + w * uWarp * 3.0);
+    col = mix(uBase * 0.18 + vec3(0.01, 0.01, 0.04), uPat * 0.8, smoothstep(0.35, 0.75, nn) * uContrast);
     vec2 v = voronoi(p * 22.0 + uSeed);
-    float star = 1.0 - smoothstep(0.02, 0.09, v.x);
-    star *= step(0.6, hash13(floor(p * 22.0 + uSeed)));
+    float star = (1.0 - smoothstep(0.02, 0.09, v.x)) * step(0.6, hash13(floor(p * 22.0 + uSeed)));
     col = mix(col, vec3(1.0, 0.97, 0.9), star);
-    emissive = star + smoothstep(0.6, 0.85, n) * 0.25;
+    emissive = star + smoothstep(0.6, 0.85, nn) * 0.25;
+  } else if (pat == 8) {
+    // Tigré classique : spirale « cible » sur les flancs, lignes sur le dos
+    vec2 fl = vec2(p.x + uAnat2.y * 0.05, (p.y - uAnat.z) * 1.4);
+    float d = length(fl) * uScale * 2.6 + w * uWarp * 2.5;
+    float swirl = smoothstep(0.25, 0.65, sin(d * 3.14159 + atan(fl.y, fl.x) * 0.5));
+    float back = smoothstep(uAnat.z + 0.1, uAnat.z + 0.24, p.y + (w - 0.5) * 0.1);
+    float lines = smoothstep(0.4, 0.8, sin(abs(p.z) * uScale * 9.0 + 1.5));
+    float flank = smoothstep(0.05, 0.16, abs(p.z)) * (1.0 - back);
+    float m = mix(lines * back, swirl, flank);
+    // pattes, tête, queue : rayures classiques
+    float limbs = 1.0 - smoothstep(uAnat2.y * 0.45, uAnat2.y * 0.55, abs(p.x)) * smoothstep(uAnat2.z * 0.6, uAnat2.z, p.y);
+    float stripes = smoothstep(0.3, 0.7, sin((p.y * 2.0 + p.x) * uScale * 2.5 * 3.14159 + w * 3.0));
+    m = mix(m, stripes, clamp(limbs, 0.0, 1.0) * 0.8);
+    col = mix(uBase, uPat, m * uContrast);
+  } else if (pat == 9) {
+    // Écaille de tortue : mosaïque fine de deux couleurs + touches de la 3e
+    float a = fbm(q * 1.4 + w * uWarp * 2.0);
+    col = mix(uBase, uPat, smoothstep(0.44, 0.56, a) * uContrast);
+    col = mix(col, uThird, smoothstep(0.58, 0.66, fbm(q * 0.9 + 7.0)) * 0.85);
+  } else if (pat == 10) {
+    // Tiqueté (abyssin) : chaque poil est bagué -> effet poivre et sel
+    float band = smoothstep(0.35, 0.65, sin((layer * 2.2 + hash13(floor(p * 120.0)) * 0.6) * 6.2831));
+    col = mix(uBase, uPat, band * uContrast * 0.85);
+    // fines rayures résiduelles sur les pattes et la queue
+    float legBars = smoothstep(uAnat2.z, uAnat2.z * 0.4, p.y) * smoothstep(0.5, 0.8, sin(p.y * uScale * 9.0));
+    col = mix(col, uPat, legBars * 0.6 * uContrast);
+  } else if (pat == 11) {
+    // Cœurs (mutant) : taches en forme de cœur, à l'endroit sur le corps
+    vec3 r = nearestCell(q * 1.1);
+    vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
+    vec3 b = cross(n, t);
+    vec2 h = vec2(dot(-r, t), dot(-r, b)) / 0.42 + vec2(0.0, 0.5);
+    float m = 1.0 - smoothstep(-0.02, 0.05, sdHeart(h));
+    col = mix(uBase, uPat, m * uContrast);
+  } else if (pat == 12) {
+    // Arc-en-ciel (mutant) : bandes de couleur douces qui ondulent
+    float hue = fract(uSeed * 0.01 + p.x * 0.55 + p.y * 0.25 + w * uWarp * 0.6);
+    col = mix(uBase, hsv2rgb(vec3(hue, 0.5, 0.97)), 0.75 * uContrast + 0.2);
+  }
+  return col;
+}
+
+// Couleur finale du pelage : motif principal, motif secondaire mêlé,
+// argenté, dégradé dos/ventre, panachure blanche.
+vec3 coatColor(vec3 p, vec3 n, float layer, out float emissive) {
+  vec3 col = patternColor(int(uPattern + 0.5), p, n, layer, emissive);
+
+  if (uMix > 0.0) {
+    // Plages irrégulières où s'exprime le second motif
+    float patchM = smoothstep(0.42, 0.58, fbm(p * 1.6 + uSeed * 1.7 + 5.0) + (uMix - 0.5) * 0.5);
+    if (patchM > 0.0) {
+      float e2;
+      vec3 col2 = patternColor(int(uPattern2 + 0.5), p, n, layer, e2);
+      col = mix(col, col2, patchM * uMix);
+      emissive = mix(emissive, e2, patchM * uMix);
+    }
+  }
+
+  // Argenté : sous-poil blanc, pointes colorées (smoke / silver)
+  if (uSilver > 0.0) {
+    col = mix(col, vec3(0.93, 0.94, 0.97), pow(1.0 - layer, 1.6) * 0.75 * uSilver);
+  }
+
+  // Dégradé : dos plus foncé, ventre plus clair
+  if (uShade > 0.0) {
+    float dorsal = smoothstep(uAnat.z - 0.2, uAnat.z + 0.25, p.y) - smoothstep(uAnat.y - 0.1, uAnat.y + 0.2, p.y) * 0.5;
+    col *= mix(1.0 + uShade * 0.35, 1.0 - uShade * 0.45, clamp(dorsal, 0.0, 1.0));
   }
 
   // Panachure blanche : ventre, poitrail, bouts des pattes, liste sur le museau
   if (uWhite > 0.0) {
-    float n = (fbm(p * 4.0 + uSeed) - 0.5) * 0.18;
-    // ventre/poitrail : seulement sur le tronc (pas sur les pattes)
+    float nz = (fbm(p * 4.0 + uSeed) - 0.5) * 0.18;
     float onBody = smoothstep(uAnat.z - 0.3, uAnat.z - 0.22, p.y) * step(uAnat.w + 0.05, p.x);
-    float belly = onBody * smoothstep(0.02, -0.02, p.y - (uAnat.z - 0.24 + uWhite * 0.3) + n
+    float belly = onBody * smoothstep(0.02, -0.02, p.y - (uAnat.z - 0.24 + uWhite * 0.3) + nz
                              - smoothstep(uAnat.x - 0.35, uAnat.x, p.x) * uWhite * 0.25);
-    float paws = smoothstep(0.02, -0.02, p.y - uAnat2.z * (0.15 + uWhite * 0.6) + n);
-    float muzzle = step(0.55, uWhite) * smoothstep(0.02, -0.02, abs(p.z) - (uWhite - 0.5) * 0.25 + n)
+    float paws = smoothstep(0.02, -0.02, p.y - uAnat2.z * (0.15 + uWhite * 0.6) + nz);
+    float muzzle = step(0.55, uWhite) * smoothstep(0.02, -0.02, abs(p.z) - (uWhite - 0.5) * 0.25 + nz)
                    * smoothstep(uAnat.x, uAnat.x + 0.1, p.x);
     float m = max(max(belly, paws), muzzle);
     col = mix(col, vec3(0.97, 0.96, 0.94), m);
     emissive *= 1.0 - m;
   }
-  return col;
+  return clamp(col, 0.0, 1.0);
 }
 `;
 
@@ -292,7 +382,7 @@ void main() {
   }
 
   float emissive;
-  vec3 col = coatColor(vRest, emissive);
+  vec3 col = coatColor(vRest, nRest, vLayer, emissive);
 
   // Joues roses
   if (uBlush > 0.0) {
@@ -523,12 +613,20 @@ void main() {
   int pat = int(uPattern + 0.5);
   float m = 0.0;
   if (pat == 1) m = smoothstep(0.3, 0.6, sin((vObj.y * 9.0 + fbm(p) * 3.0) * 3.14159));
-  else if (pat == 2 || pat == 3) m = 1.0 - smoothstep(0.18, 0.26, voronoi(p * 1.2).x);
+  else if (pat == 8) m = smoothstep(0.3, 0.6, sin((length(vObj.xy - vec2(0.0, 0.5)) * 14.0 + fbm(p) * 2.0) * 3.14159));
+  else if (pat == 2 || pat == 3 || pat == 11) m = 1.0 - smoothstep(0.18, 0.26, voronoi(p * 1.2).x);
   else if (pat == 4) m = 1.0 - smoothstep(0.1, 0.3, abs(sin(fbm(p * 0.8) * 10.0)));
   else if (pat == 5) m = smoothstep(0.5, 0.56, fbm(p * 0.6));
+  else if (pat == 9) m = smoothstep(0.45, 0.55, fbm(p * 1.4));
+  else if (pat == 10) m = step(0.75, hash13(floor(vObj * 60.0))) * 0.8;
   else if (pat == 6) m = smoothstep(0.35, 0.6, vObj.y) * 0.8;
   else if (pat == 7) m = 1.0 - smoothstep(0.03, 0.08, voronoi(p * 3.0).x);
   vec3 col = mix(shell, mix(shell, uPat, 0.7), m * 0.75);
+  if (pat == 12) {
+    // arc-en-ciel : bandes pastel
+    vec3 k = clamp(abs(mod(fract(vObj.y * 1.5) * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    col = mix(shell, mix(vec3(1.0), k, 0.4), 0.85);
+  }
   if (pat == 7) col = mix(vec3(0.08, 0.07, 0.2), vec3(1.0), m);
 
   // Fissures pendant l'éclosion

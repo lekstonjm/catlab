@@ -10,7 +10,10 @@ import {
   shadowVertex, shadowFragment, eggVertex, eggFragment,
 } from './shaders.js';
 
-const PATTERN_ID = { solid: 0, tabby: 1, spots: 2, rosette: 3, marble: 4, calico: 5, point: 6, galaxy: 7 };
+const PATTERN_ID = {
+  solid: 0, tabby: 1, spots: 2, rosette: 3, marble: 4, calico: 5, point: 6, galaxy: 7,
+  classic: 8, tortie: 9, ticked: 10, hearts: 11, rainbow: 12,
+};
 const PART = { body: 0, head: 1, ear: 2, leg: 3, tail: 4, muzzle: 5 };
 
 export let FUR_LAYERS = 16;
@@ -229,6 +232,11 @@ export function createCat(ph, seed = 0) {
     uBase: { value: new THREE.Color().setRGB(...ph.base) },
     uPat: { value: new THREE.Color().setRGB(...ph.patternColor) },
     uPattern: { value: PATTERN_ID[ph.pattern] ?? 0 },
+    uPattern2: { value: PATTERN_ID[ph.pattern2] ?? 0 },
+    uMix: { value: ph.patternMix ?? 0 },
+    uThird: { value: new THREE.Color().setRGB(...(ph.thirdColor ?? ph.patternColor)) },
+    uSilver: { value: ph.silver ? 1 : 0 },
+    uShade: { value: Math.max(0, ((ph.shade ?? 0) - 0.3) / 0.7) },
     uScale: { value: ph.scale },
     uContrast: { value: ph.contrast },
     uWarp: { value: ph.warp },

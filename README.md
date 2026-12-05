@@ -42,7 +42,17 @@ Le caractère s'exprime dans l'attitude du chat (`TEMPERS` dans `src/catModel.js
 | Dormeur | paupières mi-closes, hoche la tête, respiration lente, z |
 | Peureux | pupilles dilatées, oreilles couchées, queue basse, tremble, se tasse, bouche en « o », ! |
 
-Ordre de dominance des motifs : Tigré > Tacheté > Rosettes > *Galaxie* > Marbré > Calico > Colourpoint > Uni.
+Ordre de dominance des motifs : Tiqueté > Tigré > Tigré classique > Tacheté > Rosettes > *Arc-en-ciel* >
+*Galaxie* > *Cœurs* > Marbré > Écaille de tortue > Calico > Colourpoint > Uni (*en italique* : mutants).
+
+Variations de robe supplémentaires :
+- **Motifs mêlés** : un chat qui porte deux motifs différents peut exprimer le second par plages
+  (dominance incomplète, intensité réglée par le gène continu *Mélange des motifs*) → « Tigré / Tacheté ».
+- **Argenté** (gène dominant `I`) : sous-poil blanc argenté ; sur une robe unie, cela donne un *smoke*.
+- **Dégradé dos/ventre** (gène continu) : dos plus foncé, ventre plus clair.
+- **Troisième couleur** (gène continu) : touches de l'écaille de tortue, du calico et centre des rosettes.
+- La population de départ tire ses couleurs dans une palette de vraies robes de chats
+  (roux, crème, noir, bleu, chocolat, cannelle, lilas, fauve, doré…).
 
 **Mutations** (taux réglable) : dérive gaussienne des gènes continus, et changement d'allèle pour les
 gènes discrets. Certains allèles n'existent **que par mutation** : motif *Galaxie*, reflet *Irisé*,
