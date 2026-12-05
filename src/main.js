@@ -8,7 +8,11 @@ import { setFurQuality } from './catModel.js';
 
 const STORE_KEY = 'catlab-save-v1';
 const LITTER_SIZE = 6;
-const GOAL_THRESHOLD = 0.88;
+const GOAL_PERCENT = 88;
+// Le score affiché et le score validé sont le même nombre entier :
+// un chat affiché à 88 % réussit toujours le défi.
+const pct = (s) => Math.round(s * 100);
+const reachesGoal = (s) => pct(s) >= GOAL_PERCENT;
 
 // ---------------------------------------------------------------------------
 // État du jeu
@@ -102,7 +106,7 @@ function renderHeader() {
   $('#disc-count').textContent = `${state.discovered.length}/${ALL_TRAITS.length}`;
   $('#goals-done').textContent = state.goalsDone;
   const best = bestScore();
-  $('#goal-score').textContent = `${Math.round(best * 100)}%`;
+  $('#goal-score').textContent = `${pct(best)}%`;
   if (!goalView || goalView.goalId !== state.goal.id) {
     vm.remove(goalView);
     goalView = vm.add($('#goal-view'), { phenotype: express(state.goal.genome), seed: state.goal.id, egg: false, fixed: true, zoom: 1.05 });
@@ -150,7 +154,7 @@ function renderGrid() {
     card.dataset.id = ind.id;
     const p = ph(ind);
     const isFav = state.favorites.some((f) => f.id === ind.id);
-    const score = ind.hatched ? Math.round(similarity(p, target) * 100) : null;
+    const score = ind.hatched ? pct(similarity(p, target)) : null;
     card.innerHTML = `
       <div class="view"></div>
       <div class="badge"></div>
@@ -282,7 +286,7 @@ function hatch(id, quiet = false) {
       card.classList.remove('egg');
       const p = ph(ind);
       card.querySelector('.meta').innerHTML = `<b>${esc(ind.name)}</b><span class="temper">${temperText(p)}</span><small>${describe(p)}</small>`;
-      const score = Math.round(similarity(p, express(state.goal.genome)) * 100);
+      const score = pct(similarity(p, express(state.goal.genome)));
       card.insertAdjacentHTML('beforeend', `<div class="match" style="--m:${score}%">${score}%</div>`);
       if (ind.mutations?.length) card.insertAdjacentHTML('beforeend', '<div class="mut">✨</div>');
       const hb = card.querySelector('.hatch');
@@ -306,13 +310,20 @@ function hatchAll() {
 }
 
 function checkGoal(ind) {
+  if (!ind.hatched) return false;
   const s = similarity(ph(ind), express(state.goal.genome));
-  if (s >= GOAL_THRESHOLD) {
-    state.goalsDone += 1;
-    toast(`🏆 Défi réussi par ${ind.name} (${Math.round(s * 100)}%) ! Nouveau défi…`, 4000);
-    state.goal = newGoal();
-    setTimeout(renderAll, 50);
-  }
+  if (!reachesGoal(s)) return false;
+  state.goalsDone += 1;
+  toast(`🏆 Défi réussi par ${ind.name} (${pct(s)}%) ! Nouveau défi…`, 4500);
+  state.goal = newGoal();
+  setTimeout(renderAll, 50);
+  return true;
+}
+
+/** Vérifie tous les chats éclos (portée + chatterie), p. ex. au chargement. */
+function checkGoalAll() {
+  for (const i of [...state.population, ...state.favorites]) if (checkGoal(i)) return true;
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +371,7 @@ function openDetail(id, isGoal = false) {
         ${!isGoal && hatched ? '<button id="m-rename" class="icon-btn small" aria-label="Renommer">✏️</button>' : ''}
       </div>
       <p class="sub">${isGoal
-        ? `Croisez des chats pour obtenir un chat ressemblant à au moins ${Math.round(GOAL_THRESHOLD * 100)}% à celui-ci.`
+        ? `Croisez des chats pour obtenir un chat ressemblant à au moins ${GOAL_PERCENT}% à celui-ci.`
         : `Génération ${ind.gen}${ind.parents ? ` · enfant de ${ind.parents.map(esc).join(' × ')}` : ' · fondateur'}`}</p>
       ${hatched ? `<p class="desc"><span class="temper big">${temperText(p)}</span> ${describe(p)}</p>` : '<p class="desc">Faites éclore cet œuf pour découvrir son génome… ou croisez-le à l\'aveugle !</p>'}
       ${hatched && ind.mutations?.length ? `<p class="muts">✨ Mutations : ${ind.mutations.map((m) => {
@@ -583,6 +594,7 @@ darkQuery.addEventListener('change', applyTheme);
 applyTheme();
 
 renderAll();
+checkGoalAll();
 if (location.hash === '#debug') window.catlab = { vm, get stage() { return stageView; } };
 
 // ---------------------------------------------------------------------------
